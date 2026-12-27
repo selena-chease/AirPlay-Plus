@@ -105,7 +105,7 @@ struct FFmpeg {
     private static func run(_ tool: URL, _ arguments: [String], onOutput: @escaping (Data) -> Void) async throws {
         let handle = Handle()
         let result: Result<Void, Error> = await withTaskCancellationHandler {
-            await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(returning: Result { try runBlocking(handle, tool, arguments, onOutput) })
                 }
