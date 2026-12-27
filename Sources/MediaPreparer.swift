@@ -1,0 +1,105 @@
+import AVFoundation
+import UniformTypeIdentifiers
+
+enum VideoTypes {
+    static let extensions: Set<String> = [
+        "mp4", "m4v", "mov", "qt", "3gp", "3g2", "mkv", "webm", "avi", "divx", "ts", "mts", "m2ts", "m2t",
+        "mpg", "mpeg", "mpe", "vob", "wmv", "asf", "flv", "f4v", "ogv", "ogm", "mxf", "dv", "rm", "rmvb",
+    ]
+    static func isVideo(_ url: URL) -> Bool { extensions.contains(url.pathExtension.lowercased()) }
+    static var contentTypes: [UTType] {
+        [.movie] + extensions.sorted().compactMap { UTType(filenameExtension: $0) }
+    }
+}
+
+/// Turns any supported file into something AVPlayer can play *and* send over AirPlay.
+enum MediaPreparer {
+    struct Compatibility {
+        /// Safe to hand to AVPlayer and an AirPlay receiver as is.
+        var airPlayReady: Bool
+        /// This Mac can play it, although an AirPlay receiver might not.
+        var playableHere: Bool
+    }
+
+    private static let nativeContainers: Set<String> = ["mp4", "m4v", "mov", "qt", "3gp", "3g2"]
+    private static let airPlayVideo: Set<String> = ["avc1", "avc3", "hvc1", "dvh1"]
+    private static let unsupportedAudio: Set<String> = ["Opus", "fLaC", "dtsc", "dtsh", "dtsl", "dtse", "mlpa"]
+
+    static func inspect(_ url: URL) async -> Compatibility {
+        let asset = AVURLAsset(url: url)
+        guard let playable = try? await asset.load(.isPlayable), playable,
+              let tracks = try? await asset.load(.tracks) else {
+            return Compatibility(airPlayReady: false, playableHere: false)
+        }
+        var hasVideo = false, hasAudio = false, videoPlayable = true
+        var ready = nativeContainers.contains(url.pathExtension.lowercased())
+        for track in tracks where track.mediaType == .video || track.mediaType == .audio {
+            let formats = (try? await track.load(.formatDescriptions)) ?? []
+            let codes = formats.map { fourCC(CMFormatDescriptionGetMediaSubType($0)) }
+            if track.mediaType == .video {
+                hasVideo = true
+                if (try? await track.load(.isPlayable)) != true { videoPlayable = false }
+                if !codes.allSatisfy(airPlayVideo.contains) { ready = false }
+            } else {
+                hasAudio = true
+                if codes.contains(where: unsupportedAudio.contains) { ready = false }
+            }
+        }
+        // AVFoundation silently leaves out sound it can't read, such as MP3 in an MP4.
+        if ready, !hasAudio, let probe = try? await FFmpeg.locate()?.probe(url),
+           probe.streams.contains(where: { $0.codecType == "audio" }) {
+            ready = false
+        }
+        let playableHere = hasVideo && videoPlayable
+        return Compatibility(airPlayReady: ready && playableHere, playableHere: playableHere)
+    }
+
+    static func fourCC(_ code: FourCharCode) -> String {
+        String(decoding: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, as: UTF8.self)
+    }
+
+    /// Returns a playable MP4, reusing an earlier copy when there is one.
+    static func convert(_ source: URL, quality: ConversionQuality, cache: ConversionCache = .shared,
+                        update: @escaping @Sendable (_ copying: Bool, _ progress: Double?) -> Void) async throws -> URL {
+        let destination = try cache.destination(for: source, quality: quality)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            cache.touch(destination)
+            return destination
+        }
+        guard let tools = FFmpeg.locate() else { throw FFmpegError.notInstalled }
+        let probe = try await tools.probe(source)
+        let plan = try ConversionPlan(probe: probe, quality: quality)
+        do {
+            try await attempt(plan, tools, source, destination, cache, update)
+        } catch where plan.copiesVideo && !(error is CancellationError) {
+            // Some streams (old AVIs, damaged recordings) can't be repackaged as is.
+            let fallback = try ConversionPlan(probe: probe, quality: quality, forceEncode: true)
+            try await attempt(fallback, tools, source, destination, cache, update)
+        }
+        return destination
+    }
+
+    private static func attempt(_ plan: ConversionPlan, _ tools: FFmpeg, _ source: URL, _ destination: URL,
+                                _ cache: ConversionCache,
+                                _ update: @escaping @Sendable (Bool, Double?) -> Void) async throws {
+        let partial = try cache.newPartialFile()
+        defer { try? FileManager.default.removeItem(at: partial) }
+        if plan.copiesVideo {
+            // A repackaged copy is about as large as the original.
+            let needed = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            let free = (try? cache.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+                .volumeAvailableCapacityForImportantUsage
+            if let free, free < needed {
+                throw FFmpegError.failed("There isn’t enough free disk space to prepare this video.")
+            }
+        }
+        update(plan.copiesVideo, plan.duration == nil ? nil : 0)
+        try await tools.convert(source, to: partial, plan: plan) { update(plan.copiesVideo, $0) }
+        // AVFoundation identifies files by extension, so check the result under its final name.
+        try FileManager.default.moveItem(at: partial, to: destination)
+        guard await inspect(destination).playableHere else {
+            try? FileManager.default.removeItem(at: destination)
+            throw FFmpegError.failed("The prepared video couldn’t be played.")
+        }
+    }
+}

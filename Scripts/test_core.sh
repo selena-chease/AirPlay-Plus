@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+sources=()
+for source in "$ROOT"/Sources/*.swift; do
+    [[ "$(basename "$source")" == "AirPlayPlusApp.swift" ]] && continue
+    sources+=("$source")
+done
+swiftc -Onone -parse-as-library -swift-version 5 \
+    -target "$(uname -m)-apple-macosx14.0" \
+    "${sources[@]}" "$ROOT/Tests/CoreRegressionTests.swift" \
+    -o "$STAGE/core-regressions"
+
+# The groups are independent, so run them side by side.
+pids=()
+for group in ${@:-core formats workflow player}; do
+    mkdir "$STAGE/$group"
+    "$STAGE/core-regressions" "$STAGE/$group" "$group" &
+    pids+=($!)
+done
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+exit "$status"

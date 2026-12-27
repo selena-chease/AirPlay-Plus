@@ -1,0 +1,44 @@
+import AVFoundation
+import AVKit
+import SwiftUI
+
+struct PlayerSurface: NSViewRepresentable {
+    let player: AVPlayer
+
+    final class LayerView: NSView {
+        let playerLayer = AVPlayerLayer()
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            layer = playerLayer
+            wantsLayer = true
+            playerLayer.videoGravity = .resizeAspect
+        }
+        required init?(coder: NSCoder) { nil }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { window?.toggleFullScreen(nil) } else { super.mouseDown(with: event) }
+        }
+    }
+
+    func makeNSView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.playerLayer.player = player
+        return view
+    }
+    func updateNSView(_ view: LayerView, context: Context) {}
+}
+
+/// The system AirPlay button and device list.
+struct RoutePicker: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.player = player
+        view.isRoutePickerButtonBordered = false
+        view.setRoutePickerButtonColor(.white, for: .normal)
+        view.setRoutePickerButtonColor(.controlAccentColor, for: .active)
+        view.toolTip = "AirPlay"
+        return view
+    }
+    func updateNSView(_ view: AVRoutePickerView, context: Context) {}
+}

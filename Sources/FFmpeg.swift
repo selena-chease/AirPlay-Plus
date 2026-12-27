@@ -1,0 +1,152 @@
+import Foundation
+
+enum FFmpegError: LocalizedError {
+    case notInstalled
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notInstalled:
+            return "This video needs FFmpeg to be prepared for AirPlay, and FFmpeg isn’t installed."
+        case .failed(let detail):
+            return detail.isEmpty ? "FFmpeg couldn’t process this file." : detail
+        }
+    }
+}
+
+/// Finds and runs the user's own FFmpeg installation. Nothing is bundled.
+struct FFmpeg {
+    let ffmpeg: URL
+    let ffprobe: URL
+
+    static let installCommand = "brew install ffmpeg"
+
+    static func locate() -> FFmpeg? {
+        // Apps opened from Finder don't inherit the shell's PATH.
+        for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
+            let base = URL(fileURLWithPath: directory)
+            let tools = FFmpeg(ffmpeg: base.appendingPathComponent("ffmpeg"), ffprobe: base.appendingPathComponent("ffprobe"))
+            if FileManager.default.isExecutableFile(atPath: tools.ffmpeg.path),
+               FileManager.default.isExecutableFile(atPath: tools.ffprobe.path) {
+                return tools
+            }
+        }
+        return nil
+    }
+
+    func probe(_ url: URL) async throws -> MediaProbe {
+        var output = Data()
+        do {
+            try await Self.run(ffprobe, [
+                "-v", "error", "-protocol_whitelist", "file",
+                "-show_streams", "-show_format", "-of", "json", "file:" + url.path,
+            ]) { output.append($0) }
+            return try JSONDecoder().decode(MediaProbe.self, from: output)
+        } catch where !(error is CancellationError) {
+            throw FFmpegError.failed("This file is damaged or isn’t really a video.")
+        }
+    }
+
+    /// Reports progress as 0...1, or nil when the source doesn't declare its duration.
+    func convert(_ source: URL, to destination: URL, plan: ConversionPlan,
+                 progress: @escaping (Double?) -> Void) async throws {
+        var pending = ""
+        try await Self.run(ffmpeg, plan.arguments(source: source, destination: destination)) { chunk in
+            pending += String(decoding: chunk, as: UTF8.self)
+            var lines = pending.components(separatedBy: "\n")
+            pending = lines.removeLast()
+            for line in lines {
+                if let fraction = Self.progress(fromLine: line, duration: plan.duration) { progress(fraction) }
+            }
+        }
+    }
+
+    static func progress(fromLine line: String, duration: Double?) -> Double? {
+        guard let duration, duration > 0, line.hasPrefix("out_time_us="),
+              let micros = Double(line.dropFirst("out_time_us=".count)) else { return nil }
+        return min(max(micros / 1_000_000 / duration, 0), 1)
+    }
+
+    /// Lets a cancelled task stop a process that is being launched on another thread.
+    private final class Handle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        let process = Process()
+
+        func launch() throws {
+            lock.lock(); defer { lock.unlock() }
+            if cancelled { throw CancellationError() }
+            try process.run()
+            Self.running.insert(process)
+        }
+
+        func cancel() {
+            lock.lock(); defer { lock.unlock() }
+            cancelled = true
+            if process.isRunning { process.terminate() }
+        }
+
+        func finished() { Self.running.remove(process) }
+
+        static let running = RunningProcesses()
+    }
+
+    private final class RunningProcesses: @unchecked Sendable {
+        private let lock = NSLock()
+        private var processes: Set<Process> = []
+        func insert(_ process: Process) { lock.withLock { _ = processes.insert(process) } }
+        func remove(_ process: Process) { lock.withLock { _ = processes.remove(process) } }
+        func terminateAll() { lock.withLock { processes.filter(\.isRunning).forEach { $0.terminate() } } }
+    }
+
+    /// Called on quit so a conversion never outlives the app.
+    static func terminateAll() { Handle.running.terminateAll() }
+
+    private static func run(_ tool: URL, _ arguments: [String], onOutput: @escaping (Data) -> Void) async throws {
+        let handle = Handle()
+        let result: Result<Void, Error> = await withTaskCancellationHandler {
+            await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: Result { try runBlocking(handle, tool, arguments, onOutput) })
+                }
+            }
+        } onCancel: {
+            handle.cancel()
+        }
+        // A terminated process also reports failure, so look at cancellation first.
+        try Task.checkCancellation()
+        try result.get()
+    }
+
+    private static func runBlocking(_ handle: Handle, _ tool: URL, _ arguments: [String],
+                                    _ onOutput: (Data) -> Void) throws {
+        let process = handle.process
+        let stdout = Pipe(), stderr = Pipe()
+        process.executableURL = tool
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = stderr
+        try handle.launch()
+        defer { handle.finished() }
+
+        // Drain stderr separately: a full pipe would stall the process.
+        var errors = Data()
+        let drained = DispatchGroup()
+        DispatchQueue.global(qos: .utility).async(group: drained) {
+            while case let data = stderr.fileHandleForReading.availableData, !data.isEmpty {
+                errors.append(data)
+                if errors.count > 65_536 { errors = errors.suffix(16_384) }
+            }
+        }
+        while case let data = stdout.fileHandleForReading.availableData, !data.isEmpty { onOutput(data) }
+        process.waitUntilExit()
+        drained.wait()
+
+        guard process.terminationStatus == 0 else {
+            let message = String(decoding: errors, as: UTF8.self)
+                .split(separator: "\n").suffix(3).joined(separator: "\n")
+            throw FFmpegError.failed(message)
+        }
+    }
+}

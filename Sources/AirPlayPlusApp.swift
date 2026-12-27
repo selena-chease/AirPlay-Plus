@@ -1,0 +1,34 @@
+import AppKit
+import SwiftUI
+
+@main
+struct AirPlayPlusApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = PlayerModel.shared
+
+    var body: some Scene {
+        Window("AirPlayPlus", id: "main") {
+            RootView()
+                .environmentObject(model)
+                .frame(minWidth: 640, minHeight: 400)
+        }
+        .defaultSize(width: 1040, height: 640)
+        .windowStyle(.hiddenTitleBar)
+        .commands { PlayerCommands(model: model) }
+        Settings { SettingsView() }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        ConversionCache.shared.removePartialFiles()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        PlayerModel.shared.open(urls)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) { FFmpeg.terminateAll() }
+}
