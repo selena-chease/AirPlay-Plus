@@ -444,24 +444,15 @@ struct CoreRegressionTests {
         defer { (model.volume, model.isMuted, model.loops) = saved }
         model.isMuted = true
         model.loops = false
+        // Without sound, a player only starts a stream when something shows its picture, as the app's window does.
+        let layer = AVPlayerLayer(player: model.player)
+        defer { layer.player = nil }
         let streams = ConversionCache.shared.streamsDirectory
         func folders() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: streams.path)) ?? []) }
         let before = folders()
 
-        // A silent stream has no main playlist until it gets subtitles.
-        if mode == .instant {
-            let stream = try await InstantStream.start(silent, quality: .best) { expect(false, "stream failed: \($0)") }
-            let plain = stream.url
-            stream.add(try await ExternalSubtitle.load(external, into: stage))
-            expect(stream.url != plain, "a silent stream with subtitles has a main playlist")
-            let group = try await AVURLAsset(url: stream.url).loadMediaSelectionGroup(for: .legible)
-            expect(group?.options.count == 1, "a silent stream's subtitles are selectable")
-            stream.stop()
-            try await wait("the silent stream is deleted") { folders() == before }
-        }
-
         use(mode)
-        for (source, embedded) in [(xvid, 2), (h264, 2), (direct, 0)] {
+        for (source, embedded) in [(xvid, 2), (h264, 2), (direct, 0), (silent, 0)] {
             let name = "\(source.lastPathComponent) \(mode.rawValue)"
             model.open([source])
             try await wait("\(name): playback starts", seconds: 30) { model.phase == .ready && model.time > 0.3 }
