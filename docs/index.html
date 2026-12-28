@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirPlayPlus: stream almost any video to Apple TV &amp; AirPlay</title>
+<meta name="description" content="A native macOS video player that sends MP4, MKV, AVI, WebM, MTS and more to an Apple TV or AirPlay display in high quality.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AirPlayPlus: stream almost any video to Apple TV &amp; AirPlay">
+<meta property="og:description" content="Zero-loss remuxing, hardware VideoToolbox encoding, 5.1 surround audio, text subtitles and instant replay caching in one native SwiftUI app.">
+<meta property="og:url" content="https://selena-chease.github.io/AirPlay-Plus/">
+<meta property="og:image" content="https://selena-chease.github.io/AirPlay-Plus/assets/app-icon.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08080a">
+<link rel="icon" type="image/png" href="assets/app-icon.png">
+<style>
+:root{
+  --bg:#08080a;--raised:#101014;--text:#f4f4f6;--muted:#9b9ba6;--faint:#8b8b96;
+  --line:rgba(255,255,255,.1);--accent:#52a8ff;
+  --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{font:17px/1.55 var(--display);color:var(--text);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+img{display:block;max-width:100%;height:auto}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.wrap{width:min(1320px,100% - clamp(40px,8vw,112px));margin-inline:auto}
+h1,h2,h3{font-weight:600;line-height:1.05;text-wrap:balance}
+h1{font-size:clamp(46px,7.6vw,112px);letter-spacing:-.045em;line-height:.98}
+h2{font-size:clamp(34px,4.8vw,68px);letter-spacing:-.035em}
+h3{font-size:clamp(22px,2vw,28px);letter-spacing:-.02em;line-height:1.15}
+p{text-wrap:pretty}
+.muted{color:var(--muted)}
+.big{font-size:clamp(18px,1.6vw,22px);color:var(--muted);line-height:1.5;max-width:36em}
+kbd{font:500 .82em var(--mono);padding:2px 6px;border:1px solid var(--line);border-radius:5px;color:var(--text);white-space:nowrap}
+code{font:.9em var(--mono);overflow-wrap:anywhere}
+.shot{width:100%;border-radius:clamp(6px,1vw,14px);box-shadow:0 50px 100px -30px rgba(0,0,0,.85),0 0 0 1px var(--line)}
+
+header{position:fixed;inset:0 0 auto;z-index:20;border-bottom:1px solid transparent;transition:background .3s,border-color .3s}
+header.solid{background:rgba(8,8,10,.8);border-color:var(--line);backdrop-filter:saturate(1.6) blur(20px);-webkit-backdrop-filter:saturate(1.6) blur(20px)}
+nav{display:flex;align-items:center;gap:32px;height:64px;font-size:14px}
+nav a{text-decoration:none;color:var(--muted);transition:color .2s}
+nav a:hover{color:var(--text)}
+nav .brand{display:flex;align-items:center;gap:10px;margin-right:auto;color:var(--text);font-weight:600;font-size:15px;white-space:nowrap}
+nav .get{color:var(--bg);background:var(--text);padding:6px 14px;border-radius:6px;font-weight:600}
+nav .get:hover{color:var(--bg);background:#d9d9e0}
+@media (max-width:720px){nav .hide{display:none}nav{gap:20px}}
+
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;background:var(--text);color:var(--bg);border:1px solid var(--text);transition:background .2s}
+.btn:hover{background:#d9d9e0}
+.btn.ghost{background:transparent;color:var(--text);border-color:rgba(255,255,255,.22)}
+.btn.ghost:hover{background:rgba(255,255,255,.07)}
+
+/* Hero */
+.hero{position:relative;padding-top:clamp(130px,19vh,210px);isolation:isolate}
+.ambient{position:absolute;z-index:-1;left:0;right:0;bottom:-8%;height:80%;background:radial-gradient(ellipse at 35% 40%,rgba(63,168,255,.35),transparent 60%),radial-gradient(ellipse at 70% 60%,rgba(108,92,231,.28),transparent 58%);filter:blur(90px);opacity:.75;-webkit-mask-image:radial-gradient(closest-side,#000 35%,transparent);mask-image:radial-gradient(closest-side,#000 35%,transparent)}
+.intro{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px;align-items:end}
+.intro .actions{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 18px}
+.meta{font:12px var(--mono);color:var(--faint)}
+@media (max-width:900px){.intro{grid-template-columns:1fr;gap:24px}}
+.stage3d{perspective:2000px;margin-top:clamp(48px,7vw,96px)}
+.stage3d .shot{transform:rotateX(var(--tilt,0deg));transform-origin:50% 100%}
+.note{font:12px var(--mono);color:var(--faint);margin-top:18px;text-align:right}
+
+section{scroll-margin-top:64px}
+.chapter{padding:clamp(100px,14vw,200px) 0}
+.head{max-width:900px}
+.head .big{margin-top:22px}
+
+/* Scrolling tour */
+.tour{margin-top:clamp(56px,8vw,96px)}
+.step{padding:48px 0;border-top:1px solid var(--line)}
+.step h3{margin-bottom:14px}
+.step p{color:var(--muted)}
+.step ul{list-style:none;margin-top:24px;font-size:15px}
+.step li{padding:10px 0;border-top:1px solid var(--line);color:#c9c9d1}
+.step .shot{margin-top:32px}
+.pin{display:none}
+@media (min-width:1000px){
+  .js .tour{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(40px,5vw,80px);align-items:start}
+  .js .step{min-height:76vh;display:flex;flex-direction:column;justify-content:center;border:0;padding:0;opacity:.28;transition:opacity .4s}
+  .js .step.on,.js .step:focus-within{opacity:1}
+  .js .step .shot{display:none}
+  .js .pin{display:block;position:sticky;top:0;height:100vh}
+  .js .pin img{position:absolute;top:50%;left:0;translate:0 -50%;scale:.97;opacity:0;transition:opacity .5s,scale .7s cubic-bezier(.2,.7,.2,1)}
+  .js .pin img.on{opacity:1;scale:1}
+}
+
+/* Format & Pipeline section */
+.pipeline{background:linear-gradient(180deg,var(--bg),#091b3a 18%,#091b3a 78%,var(--bg))}
+.seg{display:inline-flex;margin:40px 0 32px;padding:3px;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.35)}
+.seg button{font:600 14px var(--display);color:var(--muted);background:none;border:0;border-radius:6px;padding:8px 18px;cursor:pointer}
+.seg button[aria-selected="true"]{background:rgba(255,255,255,.14);color:var(--text)}
+
+.matrix{width:100%;border-collapse:collapse;text-align:left;background:rgba(8,8,10,.65);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.matrix th,.matrix td{padding:18px 22px;border-top:1px solid var(--line);vertical-align:top;font-size:15px}
+.matrix thead th{border-top:0;color:var(--faint);font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;background:rgba(255,255,255,.03)}
+.matrix td:first-child{font-weight:600;color:var(--text);width:28%}
+.matrix td:nth-child(2){color:var(--accent);font-weight:500;width:24%}
+.matrix td:nth-child(3){color:var(--muted)}
+@media (max-width:720px){
+  .matrix thead{display:none}
+  .matrix tr{display:block;padding:14px 0;border-top:1px solid var(--line)}
+  .matrix td{display:block;border-top:0;padding:4px 16px;width:100%!important}
+}
+
+.specs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));column-gap:56px;margin-top:clamp(64px,8vw,112px)}
+.specs div{border-top:1px solid var(--line);padding:24px 0 36px}
+.specs dt{font-weight:600;margin-bottom:6px}
+.specs dd{color:var(--muted);font-size:15px}
+
+/* Rows: architecture, shortcuts, questions */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:clamp(40px,6vw,96px);align-items:start}
+@media (max-width:900px){.split{grid-template-columns:1fr}}
+.rows>div{border-top:1px solid var(--line);padding:28px 0}
+.rows h3{font-size:20px;margin-bottom:8px}
+.rows p{color:var(--muted);font-size:16px;max-width:38em}
+.keys{width:100%;border-collapse:collapse;font-size:16px}
+.keys td{border-top:1px solid var(--line);padding:16px 0;vertical-align:top}
+.keys td:first-child{width:11em;white-space:nowrap}
+.keys td+td{color:var(--muted)}
+
+.install{background:var(--raised);border-block:1px solid var(--line)}
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(40px,6vw,96px);margin-top:64px}
+.ways h3{margin-bottom:12px}
+.ways p,.ways ol{color:var(--muted);font-size:16px}
+.ways ol{padding-left:20px;margin:20px 0 28px}
+.ways li{margin-bottom:8px}
+.term{margin:24px 0;border:1px solid var(--line);border-radius:10px;background:#050506;overflow:hidden}
+.term div{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--faint)}
+.term button{display:none;font:600 12px var(--display);color:var(--text);background:rgba(255,255,255,.08);border:0;border-radius:5px;padding:5px 12px;cursor:pointer}
+.js .term button{display:block}
+.term pre{padding:18px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.9 var(--mono)}
+
+.faq details{border-top:1px solid var(--line)}
+.faq summary{display:flex;justify-content:space-between;gap:24px;list-style:none;cursor:pointer;padding:24px 0;font-size:19px;font-weight:600}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:400 22px/1 var(--mono);color:var(--faint)}
+.faq details[open] summary::after{content:"−"}
+.faq details p{color:var(--muted);padding:0 0 28px;max-width:40em}
+
+.close{text-align:center}
+.close img{margin:0 auto 28px}
+.close .btn{margin-top:36px}
+footer{border-top:1px solid var(--line);padding:40px 0 64px;font-size:13px;color:var(--faint)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px}
+footer p{max-width:44em}
+footer ul{display:flex;flex-wrap:wrap;gap:24px;list-style:none}
+footer a{text-decoration:none;color:var(--muted)}
+footer a:hover{color:var(--text)}
+
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" href="#top"><img src="assets/app-icon.png" alt="" width="26" height="26">AirPlayPlus</a>
+    <a class="hide" href="#tour">Tour</a>
+    <a class="hide" href="#formats">Formats</a>
+    <a class="hide" href="#docs">Docs</a>
+    <a class="hide" href="#keys">Shortcuts</a>
+    <a class="hide" href="#faq">FAQ</a>
+    <a href="https://github.com/selena-chease/AirPlay-Plus">GitHub</a>
+    <a class="get" href="#install">Get it</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<div class="hero">
+  <div class="ambient" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="intro">
+      <h1>Any video file. Straight to AirPlay.</h1>
+      <div>
+        <p class="big">AirPlayPlus is a native macOS video player that prepares MKV, AVI, WebM, MTS and more for Apple TV and AirPlay displays—copying video untouched whenever possible.</p>
+        <div class="actions">
+          <a class="btn" href="#install">Get AirPlayPlus</a>
+          <a class="btn ghost" href="#tour">How it works</a>
+        </div>
+        <p class="meta">macOS 14+ · SwiftUI · Hardware VideoToolbox</p>
+      </div>
+    </div>
+    <div class="stage3d">
+      <img class="shot" src="assets/hero-player.svg" width="1920" height="1200" alt="AirPlayPlus player window with floating glass control bar, options menu and AirPlay route picker">
+    </div>
+    <p class="note">Native AVKit &amp; AVFoundation player with automatic FFmpeg preparation.</p>
+  </div>
+</div>
+
+<section id="tour" class="chapter">
+  <div class="wrap">
+    <div class="head">
+      <h2>Drop a file. Pick a screen. Watch.</h2>
+      <p class="big">AirPlay only accepts a narrow set of MP4/MOV streams. AirPlayPlus bridges the gap automatically on your Mac.</p>
+    </div>
+    <div class="tour">
+      <div>
+        <article class="step">
+          <h3>Open almost any video</h3>
+          <p>Drag files onto the window, open a playlist with <kbd>⌘O</kbd>, or launch files from Finder.</p>
+          <ul>
+            <li>Supports 28 video extensions including MP4, MOV, MKV, WebM, AVI, MTS, TS, WMV, FLV and MXF</li>
+            <li>AirPlay-ready MP4/MOV files with H.264 or HEVC play immediately with zero preparation</li>
+            <li>Open multiple files at once to build a playlist with <kbd>⌘←</kbd> / <kbd>⌘→</kbd> navigation</li>
+          </ul>
+          <img class="shot" loading="lazy" src="assets/tour-drop.svg" width="1920" height="1200" alt="AirPlayPlus empty state ready for drag and drop">
+        </article>
+        <article class="step">
+          <h3>Remux first, hardware-encode only when needed</h3>
+          <p>Every stream is inspected before a single frame is touched.</p>
+          <ul>
+            <li>H.264 or HEVC inside MKV, AVI, TS or MTS is repackaged into MP4 with <code>-c:v copy</code>—no quality loss</li>
+            <li>VP9, AV1, Xvid, MPEG-2, WMV, ProRes or 10-bit H.264 uses macOS VideoToolbox hardware acceleration</li>
+            <li>Automatically falls back to full encode if a damaged stream fails to copy, or play the original locally right away</li>
+          </ul>
+          <img class="shot" loading="lazy" src="assets/tour-prepare.svg" width="1920" height="1200" alt="AirPlayPlus preparing a video with progress percentage and local playback fallback">
+        </article>
+        <article class="step">
+          <h3>Built for AirPlay receivers</h3>
+          <p>Send video to any Apple TV or AirPlay 2 display from the floating control bar.</p>
+          <ul>
+            <li>Native AirPlay route picker right next to the playback options menu</li>
+            <li>Writes clean title metadata so your TV shows the movie name instead of a cache hash</li>
+            <li>Keeps all audio tracks and text subtitles, converting unsupported audio to 256 kbps AAC or 640 kbps 5.1 E-AC-3</li>
+          </ul>
+          <img class="shot" loading="lazy" src="assets/tour-airplay.svg" width="1920" height="1200" alt="AirPlayPlus streaming over AirPlay with device picker open">
+        </article>
+        <article class="step">
+          <h3>Instant replay with a smart cache</h3>
+          <p>Prepared files are saved locally so opening the same video again starts immediately.</p>
+          <ul>
+            <li>Keyed by SHA-256 of path, file size, modification date and chosen quality preset</li>
+            <li>Configurable cache limit (5, 20, 50 or 100 GB) with least-recently-played eviction</li>
+            <li>Cleans up interrupted <code>.partial</code> files automatically on launch</li>
+          </ul>
+          <img class="shot" loading="lazy" src="assets/tour-settings.svg" width="1800" height="1200" alt="AirPlayPlus Settings showing Playback, Conversion and Prepared videos cache controls">
+        </article>
+      </div>
+      <div class="pin" aria-hidden="true"></div>
+    </div>
+  </div>
+</section>
+
+<section id="formats" class="chapter pipeline">
+  <div class="wrap">
+    <div class="head">
+      <h2>How every stream is handled.</h2>
+      <p class="big">AirPlayPlus inspects each track with AVFoundation and <code>ffprobe</code>, choosing the fastest lossless path available.</p>
+    </div>
+    <div data-tabs>
+      <div class="seg" role="tablist" aria-label="Format handling details" hidden>
+        <button role="tab" id="t-video" aria-controls="p-video">Video</button>
+        <button role="tab" id="t-audio" aria-controls="p-audio">Audio &amp; Subtitles</button>
+        <button role="tab" id="t-encode" aria-controls="p-encode">Quality &amp; Cache</button>
+      </div>
+      <div role="tabpanel" id="p-video" aria-labelledby="t-video">
+        <table class="matrix">
+          <thead><tr><th>Source Video</th><th>Action</th><th>Details</th></tr></thead>
+          <tbody>
+            <tr><td>MP4 / MOV / M4V (H.264 or HEVC, <code>avc1</code>/<code>hvc1</code>)</td><td>Direct Play</td><td>Handed straight to <code>AVPlayer</code> with zero disk copy or conversion.</td></tr>
+            <tr><td>H.264 (<code>yuv420p</code>) in MKV, AVI, MTS, TS…</td><td>Repackage (Copy)</td><td>Copied bit-for-bit into an MP4 container via <code>-c:v copy</code>.</td></tr>
+            <tr><td>HEVC (8-bit or 10-bit) in MKV, TS…</td><td>Repackage (Copy)</td><td>Copied untouched with <code>-tag:v hvc1</code> so Apple devices recognize it.</td></tr>
+            <tr><td>VP9, AV1, Xvid, MPEG-2, WMV, ProRes (≤1080p)</td><td>Hardware H.264</td><td>Encoded via <code>h264_videotoolbox</code> (High profile, <code>yuv420p</code>).</td></tr>
+            <tr><td>VP9, AV1, ProRes (&gt;1080p) or 10-bit non-HEVC</td><td>Hardware HEVC / Main10</td><td>Encoded via <code>hevc_videotoolbox</code> (<code>p010le</code> Main10 for 10-bit sources).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div role="tabpanel" id="p-audio" aria-labelledby="t-audio">
+        <table class="matrix">
+          <thead><tr><th>Source Track</th><th>Action</th><th>Details</th></tr></thead>
+          <tbody>
+            <tr><td>AAC, AC-3, E-AC-3, ALAC</td><td>Copy</td><td>All matching audio tracks are preserved untouched across languages.</td></tr>
+            <tr><td>DTS, TrueHD, FLAC, Opus, MP3 (≤2 channels)</td><td>Stereo AAC</td><td>Transcoded to 256 kbps AAC so every AirPlay receiver plays it cleanly.</td></tr>
+            <tr><td>DTS, TrueHD, FLAC, Opus (&gt;2 channels)</td><td>5.1 E-AC-3</td><td>Transcoded to 640 kbps 6-channel Dolby Digital Plus (<code>eac3</code>).</td></tr>
+            <tr><td>SRT, ASS, SSA, WebVTT, <code>mov_text</code></td><td>Keep as <code>mov_text</code></td><td>All text subtitle tracks are converted to MP4 timed text and selectable in the gear menu.</td></tr>
+            <tr><td>PGS, VobSub (image subtitles) &amp; external <code>.srt</code></td><td>Not supported</td><td>Image-based subtitle streams and sidecar files are skipped during preparation.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div role="tabpanel" id="p-encode" aria-labelledby="t-encode">
+        <table class="matrix">
+          <thead><tr><th>Setting / Behavior</th><th>Value</th><th>Details</th></tr></thead>
+          <tbody>
+            <tr><td>Quality: Best (default)</td><td><code>-q:v 70</code> / 8 bpp</td><td>Uses constant quality 70 on Apple Silicon; 8 bits-per-pixel bitrate (min 3 Mbps) on Intel.</td></tr>
+            <tr><td>Quality: Balanced</td><td><code>-q:v 55</code> / 4 bpp</td><td>Smaller prepared files using constant quality 55 on Apple Silicon; 4 bpp on Intel.</td></tr>
+            <tr><td>Deinterlacing &amp; Dimensions</td><td>Automatic</td><td>Applies <code>bwdif=deint=interlaced</code> and rounds odd dimensions to even pixels.</td></tr>
+            <tr><td>Prepared Cache Location</td><td><code>~/Library/Caches/AirPlayPlus/Prepared</code></td><td>Named by SHA-256 of path, size, mtime and quality; LRU trimmed to 5–100 GB (default 20 GB).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <dl class="specs">
+      <div><dt>Playlist &amp; Speed</dt><dd>Open multiple videos together and switch speeds between <code>0.5×</code>, <code>0.75×</code>, <code>1×</code>, <code>1.25×</code>, <code>1.5×</code> and <code>2×</code> from the gear menu or Playback menu.</dd></div>
+      <div><dt>Interlaced &amp; Cover Art Safe</dt><dd>Skips embedded cover-art streams (<code>attached_pic</code>) when selecting the video track and deinterlaces only interlaced frames.</dd></div>
+      <div><dt>Disk Space Guard</dt><dd>Checks available volume capacity before repackaging and prevents display sleep during playback or active conversion.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="docs" class="chapter">
+  <div class="wrap split">
+    <div>
+      <h2>Simple on the surface. Solid underneath.</h2>
+      <p class="big" style="margin-top:22px">Built in pure SwiftUI and AppKit with zero third-party Swift packages.</p>
+    </div>
+    <div class="rows">
+      <div><h3>Local-only processing</h3><p>No accounts, no analytics and no network calls. FFmpeg is invoked strictly with <code>-protocol_whitelist file,pipe</code> and <code>-nostdin</code> on local files.</p></div>
+      <div><h3>Non-sandboxed by design</h3><p>AirPlayPlus is ad-hoc signed with hardened runtime in <code>build.sh</code> and left unsandboxed so it can locate and run your Homebrew <code>ffmpeg</code> and <code>ffprobe</code> binaries.</p></div>
+      <div><h3>Clean process lifecycle</h3><p>Active FFmpeg jobs cancel immediately if you close the video or quit the app, and any incomplete <code>.partial</code> cache files are swept on the next launch.</p></div>
+      <div><h3>Play original fallback</h3><p>If your Mac can decode a file locally (e.g. while preparing or if FFmpeg isn’t installed), you can click <strong>Play Original on This Mac</strong> at any time.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="keys" class="chapter" style="padding-top:0">
+  <div class="wrap split">
+    <h2>Hands on the keyboard.</h2>
+    <table class="keys">
+      <tbody>
+        <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+        <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Skip back or forward (5, 10, 15 or 30 seconds in Settings)</td></tr>
+        <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Volume up or down (5% steps)</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Mute or unmute</td></tr>
+        <tr><td><kbd>⌘←</kbd> / <kbd>⌘→</kbd></td><td>Previous or next video in playlist</td></tr>
+        <tr><td><kbd>⌘L</kbd></td><td>Toggle loop</td></tr>
+        <tr><td><kbd>⌘O</kbd></td><td>Open one or more videos</td></tr>
+        <tr><td><kbd>⇧⌘W</kbd></td><td>Close current video</td></tr>
+        <tr><td><kbd>Double-click</kbd></td><td>Toggle full screen</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="install" class="chapter install">
+  <div class="wrap">
+    <div class="head">
+      <h2>Get AirPlayPlus.</h2>
+      <p class="big">Build directly from source in seconds with Xcode Command Line Tools.</p>
+    </div>
+    <div class="ways">
+      <div>
+        <h3>1. Install FFmpeg (recommended)</h3>
+        <p>Required for anything other than AirPlay-ready MP4/MOV files. AirPlayPlus looks in <code>/opt/homebrew/bin</code>, <code>/usr/local/bin</code> and <code>PATH</code>.</p>
+        <div class="term">
+          <div><span>Terminal</span><button type="button" data-copy="cmd-brew" aria-live="polite">Copy</button></div>
+          <pre><code id="cmd-brew">brew install ffmpeg</code></pre>
+        </div>
+        <p>Missing Command Line Tools? Run <code>xcode-select --install</code> first.</p>
+      </div>
+      <div>
+        <h3>2. Build &amp; launch AirPlayPlus</h3>
+        <p>Requires macOS 14+ and <code>swiftc</code>. No Xcode project needed.</p>
+        <div class="term">
+          <div><span>Terminal</span><button type="button" data-copy="cmd-build" aria-live="polite">Copy</button></div>
+          <pre><code id="cmd-build">git clone https://github.com/selena-chease/AirPlay-Plus.git
+cd AirPlay-Plus
+./build.sh
+open AirPlayPlus.app</code></pre>
+        </div>
+        <p>Run regression tests anytime with <code>./Scripts/test_core.sh</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" class="chapter">
+  <div class="wrap split">
+    <h2>Questions.</h2>
+    <div class="faq">
+      <details><summary>Do I always need FFmpeg?</summary><p>No. MP4, MOV, M4V, 3GP and 3G2 files that already contain H.264 or HEVC video and Apple-supported audio play directly via AVFoundation without FFmpeg. For MKV, AVI, WebM, MTS, DTS/FLAC/Opus audio, or other codecs, install FFmpeg with <code>brew install ffmpeg</code>.</p></details>
+      <details><summary>Does AirPlayPlus re-encode my H.264 or HEVC MKVs?</summary><p>No. When the video stream is already H.264 (<code>yuv420p</code>) or HEVC (8-bit or 10-bit), AirPlayPlus copies the video track bit-for-bit into an MP4 container with zero picture quality loss.</p></details>
+      <details><summary>Why does playback wait for preparation to finish?</summary><p>AirPlay receivers require a seekable, complete MP4 with proper atom placement and metadata. Once prepared, the file is cached so subsequent plays start instantaneously.</p></details>
+      <details><summary>Where are prepared files and settings stored?</summary><p>Prepared copies are stored in <code>~/Library/Caches/AirPlayPlus/Prepared</code> and automatically trimmed to your limit in Settings (20 GB by default). Preferences are stored in standard macOS <code>UserDefaults</code>.</p></details>
+      <details><summary>Are external .srt or PGS/VobSub subtitles supported?</summary><p>Not currently. Embedded text subtitles (SRT, ASS, SSA, WebVTT, mov_text) are preserved, while image-based subtitles (PGS, VobSub) and separate sidecar <code>.srt</code> files are not supported.</p></details>
+    </div>
+  </div>
+</section>
+
+<div class="chapter close" style="padding-top:0">
+  <div class="wrap">
+    <img src="assets/app-icon.png" alt="" width="96" height="96">
+    <h2>Press play on the big screen.</h2>
+    <a class="btn" href="#install">Get AirPlayPlus</a>
+  </div>
+</div>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>AirPlayPlus is an independent open-source project, not affiliated with or endorsed by Apple. Mac, macOS, Apple TV and AirPlay are trademarks of Apple Inc.</p>
+    <ul>
+      <li><a href="https://github.com/selena-chease/AirPlay-Plus">GitHub</a></li>
+      <li><a href="https://github.com/selena-chease/AirPlay-Plus/blob/main/README.md">Documentation</a></li>
+      <li><a href="https://github.com/selena-chease/AirPlay-Plus/issues">Report a problem</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+(() => {
+  document.documentElement.classList.add('js');
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const header = document.querySelector('header'), stage = document.querySelector('.stage3d');
+  const onScroll = () => {
+    header.classList.toggle('solid', scrollY > 20);
+    const left = Math.max(0, Math.min(1, stage.getBoundingClientRect().top / innerHeight));
+    stage.style.setProperty('--tilt', still.matches ? '0deg' : (left * 14).toFixed(2) + 'deg');
+  };
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', onScroll);
+  onScroll();
+
+  const steps = $$('.step'), pin = document.querySelector('.pin');
+  const frames = steps.map(step => {
+    const img = step.querySelector('img').cloneNode();
+    img.alt = '';
+    pin.append(img);
+    return img;
+  });
+  const show = i => steps.forEach((step, n) => {
+    step.classList.toggle('on', n === i);
+    frames[n].classList.toggle('on', n === i);
+  });
+  show(0);
+  const watch = new IntersectionObserver(
+    entries => entries.forEach(e => e.isIntersecting && show(steps.indexOf(e.target))),
+    { rootMargin: '-50% 0px -50% 0px' });
+  steps.forEach(step => watch.observe(step));
+
+  $$('[data-tabs]').forEach(group => {
+    const tabs = $$('[role="tab"]', group);
+    const select = i => tabs.forEach((tab, n) => {
+      tab.setAttribute('aria-selected', n === i);
+      tab.tabIndex = n === i ? 0 : -1;
+      document.getElementById(tab.getAttribute('aria-controls')).hidden = n !== i;
+    });
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i));
+      tab.addEventListener('keydown', e => {
+        const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!move) return;
+        e.preventDefault();
+        const next = (i + move + tabs.length) % tabs.length;
+        select(next);
+        tabs[next].focus();
+      });
+    });
+    group.querySelector('[role="tablist"]').hidden = false;
+    select(0);
+  });
+
+  $$('[data-copy]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const target = document.getElementById(btn.dataset.copy);
+      try {
+        await navigator.clipboard.writeText(target.textContent);
+        btn.textContent = 'Copied';
+      } catch {
+        btn.textContent = 'Select and copy';
+      }
+      setTimeout(() => btn.textContent = 'Copy', 2000);
+    });
+  });
+})();
+</script>
+</body>
+</html>

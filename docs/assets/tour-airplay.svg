@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1200" width="1920" height="1200">
+  <rect width="1920" height="1200" rx="22" fill="#050507" stroke="rgba(255,255,255,0.12)" stroke-width="2"/>
+  <g transform="translate(28, 26)">
+    <circle cx="10" cy="10" r="7" fill="#ff5f57"/>
+    <circle cx="34" cy="10" r="7" fill="#febc2e"/>
+    <circle cx="58" cy="10" r="7" fill="#28c840"/>
+  </g>
+  <text x="960" y="42" text-anchor="middle" fill="rgba(255,255,255,0.68)" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="500">Alpine_Sunrise_4K_HDR.mkv</text>
+
+  <!-- Playing over AirPlay Center -->
+  <g transform="translate(960, 500)" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif">
+    <g transform="translate(-56, -135)">
+      <rect x="8" y="8" width="96" height="66" rx="12" fill="none" stroke="#52a8ff" stroke-width="4.5"/>
+      <polygon points="56,56 34,88 78,88" fill="#52a8ff"/>
+    </g>
+    <text y="-8" fill="#f4f4f6" font-size="34" font-weight="600">Alpine_Sunrise_4K_HDR</text>
+    <text y="34" fill="#8e8e98" font-size="22">Playing over AirPlay</text>
+  </g>
+
+  <!-- AirPlay Route Picker Popover -->
+  <g transform="translate(1210, 740)" font-family="-apple-system, BlinkMacSystemFont, sans-serif">
+    <rect width="310" height="250" rx="16" fill="rgba(28,30,38,0.96)" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+    <text x="20" y="34" fill="rgba(255,255,255,0.45)" font-size="14" font-weight="600">AIRPLAY &amp; BLUETOOTH</text>
+    <rect x="12" y="50" width="286" height="54" rx="10" fill="rgba(10,132,255,0.22)"/>
+    <text x="28" y="83" fill="#ffffff" font-size="17" font-weight="600">Living Room Apple TV</text>
+    <text x="278" y="83" text-anchor="end" fill="#52a8ff" font-size="18" font-weight="700">✓</text>
+    <text x="28" y="138" fill="rgba(255,255,255,0.85)" font-size="17">Bedroom Display</text>
+    <text x="28" y="186" fill="rgba(255,255,255,0.85)" font-size="17">MacBook Speakers</text>
+    <line x1="16" y1="210" x2="294" y2="210" stroke="rgba(255,255,255,0.1)"/>
+    <text x="28" y="236" fill="rgba(255,255,255,0.55)" font-size="14">4K HEVC · 5.1 E-AC-3</text>
+  </g>
+
+  <!-- Floating Control Bar -->
+  <g transform="translate(450, 1020)">
+    <rect width="1020" height="126" rx="22" fill="rgba(30,32,40,0.9)" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+    <text x="32" y="42" fill="rgba(255,255,255,0.85)" font-family="ui-monospace, SF Mono, monospace" font-size="18">21:05</text>
+    <rect x="108" y="33" width="800" height="6" rx="3" fill="rgba(255,255,255,0.2)"/>
+    <rect x="108" y="33" width="440" height="6" rx="3" fill="#52a8ff"/>
+    <circle cx="548" cy="36" r="10" fill="#ffffff"/>
+    <text x="988" y="42" text-anchor="end" fill="rgba(255,255,255,0.85)" font-family="ui-monospace, SF Mono, monospace" font-size="18">48:10</text>
+    <g transform="translate(848, 76)" fill="none" stroke="#ffffff" stroke-width="2.2">
+      <circle cx="14" cy="14" r="6"/>
+      <g transform="translate(56, 0)">
+        <rect x="1" y="2" width="26" height="18" rx="3" stroke="#52a8ff"/>
+        <polygon points="14,15 7,25 21,25" fill="#52a8ff" stroke="none"/>
+      </g>
+    </g>
+  </g>
+</svg>

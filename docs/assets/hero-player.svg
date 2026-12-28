@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1200" width="1920" height="1200">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#061224"/>
+      <stop offset="48%" stop-color="#0e2a4d"/>
+      <stop offset="100%" stop-color="#09111f"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0.32" cy="0.38" r="0.55">
+      <stop offset="0%" stop-color="#3fa8ff" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#3fa8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.72" cy="0.58" r="0.5">
+      <stop offset="0%" stop-color="#6c5ce7" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#6c5ce7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#173b66"/>
+      <stop offset="100%" stop-color="#071220"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(42,46,56,0.86)"/>
+      <stop offset="100%" stop-color="rgba(22,24,30,0.92)"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Window Frame -->
+  <rect width="1920" height="1200" rx="22" fill="#000000"/>
+  <!-- Video Canvas -->
+  <rect x="2" y="2" width="1916" height="1196" rx="20" fill="url(#bg)"/>
+  <rect x="2" y="2" width="1916" height="1196" rx="20" fill="url(#glow1)"/>
+  <rect x="2" y="2" width="1916" height="1196" rx="20" fill="url(#glow2)"/>
+
+  <!-- Scenic Cinema Frame -->
+  <circle cx="620" cy="430" r="140" fill="#7ec8ff" opacity="0.12"/>
+  <circle cx="620" cy="430" r="76" fill="#bde4ff" opacity="0.18"/>
+  <path d="M2 830 Q 420 670 880 790 T 1918 720 L 1918 1198 L 2 1198 Z" fill="url(#hill1)" opacity="0.85"/>
+  <path d="M2 940 Q 600 840 1200 920 T 1918 880 L 1918 1198 L 2 1198 Z" fill="#050a14" opacity="0.92"/>
+
+  <!-- Subtle Titlebar Traffic Lights -->
+  <g transform="translate(28, 26)">
+    <circle cx="10" cy="10" r="7" fill="#ff5f57"/>
+    <circle cx="34" cy="10" r="7" fill="#febc2e"/>
+    <circle cx="58" cy="10" r="7" fill="#28c840"/>
+  </g>
+  <text x="960" y="42" text-anchor="middle" fill="rgba(255,255,255,0.68)" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="500">Alpine_Sunrise_4K_HDR.mkv</text>
+
+  <!-- Options Popover above Gear -->
+  <g transform="translate(1150, 748)">
+    <rect width="236" height="256" rx="14" fill="rgba(28,30,38,0.94)" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+    <text x="20" y="34" fill="rgba(255,255,255,0.45)" font-family="-apple-system, sans-serif" font-size="14" font-weight="600">Speed</text>
+    <text x="216" y="34" text-anchor="end" fill="#ffffff" font-family="-apple-system, sans-serif" font-size="14">1×</text>
+    <line x1="16" y1="52" x2="220" y2="52" stroke="rgba(255,255,255,0.1)"/>
+    <text x="20" y="82" fill="rgba(255,255,255,0.45)" font-family="-apple-system, sans-serif" font-size="14" font-weight="600">Audio</text>
+    <text x="20" y="108" fill="#52a8ff" font-family="-apple-system, sans-serif" font-size="15" font-weight="500">✓ English (5.1 E-AC-3)</text>
+    <text x="38" y="134" fill="rgba(255,255,255,0.82)" font-family="-apple-system, sans-serif" font-size="15">Director Commentary</text>
+    <line x1="16" y1="152" x2="220" y2="152" stroke="rgba(255,255,255,0.1)"/>
+    <text x="20" y="180" fill="rgba(255,255,255,0.45)" font-family="-apple-system, sans-serif" font-size="14" font-weight="600">Subtitles</text>
+    <text x="20" y="206" fill="#52a8ff" font-family="-apple-system, sans-serif" font-size="15" font-weight="500">✓ English (mov_text)</text>
+    <line x1="16" y1="220" x2="220" y2="220" stroke="rgba(255,255,255,0.1)"/>
+    <text x="20" y="244" fill="rgba(255,255,255,0.9)" font-family="-apple-system, sans-serif" font-size="15">Loop</text>
+    <text x="216" y="244" text-anchor="end" fill="rgba(255,255,255,0.45)" font-family="ui-monospace, monospace" font-size="13">⌘L</text>
+  </g>
+
+  <!-- Floating Control Bar (maxWidth 680 scaled cleanly) -->
+  <g transform="translate(450, 1020)">
+    <rect width="1020" height="126" rx="22" fill="url(#glass)" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+
+    <!-- Timeline Row -->
+    <text x="32" y="42" fill="rgba(255,255,255,0.85)" font-family="ui-monospace, SF Mono, monospace" font-size="18">14:22</text>
+    <rect x="108" y="33" width="800" height="6" rx="3" fill="rgba(255,255,255,0.2)"/>
+    <rect x="108" y="33" width="350" height="6" rx="3" fill="#ffffff"/>
+    <circle cx="458" cy="36" r="10" fill="#ffffff"/>
+    <text x="988" y="42" text-anchor="end" fill="rgba(255,255,255,0.85)" font-family="ui-monospace, SF Mono, monospace" font-size="18">48:10</text>
+
+    <!-- Bottom Controls Row -->
+    <!-- Volume -->
+    <g transform="translate(32, 76)">
+      <path d="M4 10 L10 10 L17 4 L17 24 L10 18 L4 18 Z" fill="#ffffff" opacity="0.9"/>
+      <path d="M21 9 Q25 14 21 19" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="38" y="12" width="110" height="5" rx="2.5" fill="rgba(255,255,255,0.25)"/>
+      <rect x="38" y="12" width="82" height="5" rx="2.5" fill="#ffffff"/>
+      <circle cx="120" cy="14.5" r="7.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Center Transport -->
+    <g transform="translate(390, 72)" fill="#ffffff">
+      <!-- Prev -->
+      <rect x="0" y="7" width="3.5" height="20" rx="1"/>
+      <polygon points="22,7 6,17 22,27"/>
+      <!-- Back 10 -->
+      <circle cx="66" cy="17" r="13" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+      <text x="66" y="21" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" font-weight="700">10</text>
+      <!-- Pause -->
+      <rect x="112" y="2" width="8" height="30" rx="2.5"/>
+      <rect x="126" y="2" width="8" height="30" rx="2.5"/>
+      <!-- Forward 10 -->
+      <circle cx="176" cy="17" r="13" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+      <text x="176" y="21" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="11" font-weight="700">10</text>
+      <!-- Next -->
+      <polygon points="218,7 234,17 218,27"/>
+      <rect x="236" y="7" width="3.5" height="20" rx="1"/>
+    </g>
+
+    <!-- Right Controls: Gear, AirPlay, Fullscreen -->
+    <g transform="translate(848, 76)" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Gear -->
+      <circle cx="14" cy="14" r="6"/>
+      <circle cx="14" cy="14" r="11" stroke-dasharray="3 4"/>
+      <!-- AirPlay -->
+      <g transform="translate(56, 0)">
+        <rect x="1" y="2" width="26" height="18" rx="3" stroke="#52a8ff"/>
+        <polygon points="14,15 7,25 21,25" fill="#52a8ff" stroke="none"/>
+      </g>
+      <!-- Fullscreen -->
+      <g transform="translate(116, 2)">
+        <polyline points="0,7 0,0 7,0"/>
+        <polyline points="15,22 22,22 22,15"/>
+        <line x1="0" y1="0" x2="8" y2="8"/>
+        <line x1="22" y1="22" x2="14" y2="14"/>
+      </g>
+    </g>
+  </g>
+</svg>
