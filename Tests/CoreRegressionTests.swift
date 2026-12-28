@@ -25,6 +25,7 @@ struct CoreRegressionTests {
             case "formats": try await testFormats(tools, stage)
             case "workflow": try await testWorkflow(tools, stage)
             case "player": try await testPlayer(tools, stage)
+            case "instant": try await testInstant(tools, stage)
             default: expect(false, "unknown test group \(group)")
             }
         } else {
@@ -58,6 +59,25 @@ struct CoreRegressionTests {
         expect(copy.duration == 120.5, "duration")
         let encode = try plan(movie, forceEncode: true)
         expect(encode.video == .encodeHEVC10 && encode.subtitles.isEmpty, "fallback keeps 10-bit colour")
+
+        let tagged = try plan("""
+        {"streams":[
+          {"index":0,"codec_type":"video","codec_name":"mpeg2video","pix_fmt":"yuv420p","width":720,"height":576},
+          {"index":1,"codec_type":"audio","codec_name":"mp2","channels":2,"tags":{"language":"eng"}},
+          {"index":2,"codec_type":"audio","codec_name":"ac3","channels":6,"tags":{"LANGUAGE":"a,b"}},
+          {"index":3,"codec_type":"subtitle","codec_name":"subrip"}]}
+        """)
+        let stream = tagged.streamArguments(source: URL(fileURLWithPath: "/a/b.mpg"))
+        expect(stream.contains("v:0,agroup:audio a:0,agroup:audio,default:yes,language:eng a:1,agroup:audio,default:no"),
+               "every audio track is a rendition, and odd language tags are dropped")
+        expect(stream.contains("-force_key_frames") && !stream.contains("mov_text") && !stream.contains("0:3"),
+               "a stream is cut at keyframes and has no subtitles")
+        expect(tagged.streamTrackPlaylists == ["track_0.m3u8", "track_1.m3u8", "track_2.m3u8"], "stream playlists")
+        expect(!tagged.arguments(source: URL(fileURLWithPath: "/a/b.mpg"), destination: URL(fileURLWithPath: "/c.mp4"))
+            .contains("-force_key_frames"), "a prepared copy doesn't force keyframes")
+        let silent = try plan(#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p"}]}"#)
+        expect(!silent.streamArguments(source: URL(fileURLWithPath: "/a.mkv")).contains("-var_stream_map")
+               && silent.streamPlaylist == "track_0.m3u8" && tagged.streamPlaylist == "stream.m3u8", "a silent stream has one playlist")
 
         func video(_ codec: String, _ format: String, _ width: Int) throws -> ConversionPlan.Video {
             try plan(#"{"streams":[{"index":0,"codec_type":"video","codec_name":"\#(codec)","pix_fmt":"\#(format)","width":\#(width),"height":800}]}"#).video
@@ -100,6 +120,13 @@ struct CoreRegressionTests {
         expect(FFmpeg.progress(fromLine: "out_time_us=5000000", duration: 10) == 0.5, "progress")
         expect(FFmpeg.progress(fromLine: "out_time_us=N/A", duration: 10) == nil, "unknown progress")
         expect(timeLabel(3725) == "1:02:05" && timeLabel(65) == "1:05" && timeLabel(.nan) == "0:00", "time labels")
+        expect(StreamServer.byteRange("Range: bytes=2-5", length: 10) == 2...5, "byte range")
+        expect(StreamServer.byteRange("range: bytes=8-", length: 10) == 8...9, "open byte range")
+        expect(StreamServer.byteRange("Range: bytes=-3", length: 10) == 7...9, "suffix byte range")
+        expect(StreamServer.byteRange("Range: bytes=4-99", length: 10) == 4...9, "long byte range")
+        expect(StreamServer.byteRange("Range: bytes=10-", length: 10) == nil, "byte range past the end")
+        let playlist = String(decoding: StreamServer.startingAtBeginning(Data("#EXTM3U\n#EXT-X-VERSION:7\n".utf8)), as: UTF8.self)
+        expect(playlist == "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0\n#EXT-X-VERSION:7\n", "streams start at the beginning")
         expect(VideoTypes.isVideo(URL(fileURLWithPath: "/a/B.MKV")) && !VideoTypes.isVideo(URL(fileURLWithPath: "/a/b.txt")), "extensions")
     }
 
@@ -247,9 +274,102 @@ struct CoreRegressionTests {
         expect(model.phase == .empty && model.player.currentItem == nil, "close")
     }
 
+    /// Plays a video that is still being converted, through the app's own server.
     @MainActor
-    static func wait(_ what: String, _ condition: () -> Bool) async throws {
-        for _ in 0..<200 {
+    static func testInstant(_ tools: FFmpeg, _ stage: URL) async throws {
+        let cache = ConversionCache(directory: stage.appendingPathComponent("prepared"))
+        let source = stage.appendingPathComponent("long.mkv")
+        try generate(tools, ["-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=150",
+                             "-f", "lavfi", "-i", "sine=duration=150", "-f", "lavfi", "-i", "sine=frequency=880:duration=150",
+                             "-map", "0", "-map", "1", "-map", "2", "-c:v", "mpeg4", "-q:v", "5", "-c:a:0", "libmp3lame", "-c:a:1", "ac3",
+                             "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=hun"], source)
+
+        // The server only hands out the stream's own files, and only under its secret address.
+        let began = Date()
+        let stream = try await InstantStream.start(source, quality: .best, cache: cache) { expect(false, "stream failed: \($0)") }
+        expect(Date().timeIntervalSince(began) < 10, "a stream starts within seconds")
+        expect(stream.duration.map { abs($0 - 150) < 1 } == true, "the stream knows the full length")
+        func fetch(_ url: URL, range: String? = nil) async throws -> (Data, HTTPURLResponse) {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            return (data, response as! HTTPURLResponse)
+        }
+        let (playlist, response) = try await fetch(stream.url)
+        let text = String(decoding: playlist, as: UTF8.self)
+        expect(response.statusCode == 200 && text.contains("#EXT-X-START:TIME-OFFSET=0"), "playlist is served")
+        expect(text.contains(#"LANGUAGE="eng""#) && text.contains(#"LANGUAGE="hun""#), "both audio tracks are offered")
+        let folder = stream.url.deletingLastPathComponent()
+        let (part, partial) = try await fetch(folder.appendingPathComponent("init_0.mp4"), range: "bytes=0-7")
+        expect(partial.statusCode == 206 && part.count == 8, "byte ranges are served")
+        var status = 0
+        var guess = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)!
+        guess.path = "/" + UUID().uuidString.lowercased() + "/stream.m3u8"
+        status = try await fetch(guess.url!).1.statusCode
+        expect(status == 404, "the address can't be guessed")
+        guess.percentEncodedPath = folder.path + "/..%2Fprepared"
+        status = try await fetch(guess.url!).1.statusCode
+        expect(status == 404, "nothing outside the stream is served")
+        let streams = cache.streamsDirectory
+        try expect(try FileManager.default.contentsOfDirectory(atPath: streams.path).count == 1, "one stream folder")
+        stream.stop()
+        try await wait("a stopped stream is deleted") {
+            (try? FileManager.default.contentsOfDirectory(atPath: streams.path).isEmpty) == true
+        }
+
+        // A video without sound is a stream of its own kind.
+        let silent = stage.appendingPathComponent("silent.avi")
+        try generate(tools, ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=9", "-c:v", "mpeg4"], silent)
+        let quiet = try await InstantStream.start(silent, quality: .best, cache: cache) { expect(false, "stream failed: \($0)") }
+        let quietList = String(decoding: try await fetch(quiet.url).0, as: UTF8.self)
+        expect(quietList.contains("#EXT-X-START:TIME-OFFSET=0") && quietList.contains("init_0.mp4"), "a silent stream is served")
+        status = try await fetch(quiet.url.deletingLastPathComponent().appendingPathComponent("init_0.mp4")).1.statusCode
+        expect(status == 200, "a silent stream's files are served")
+        let playable = try await AVURLAsset(url: quiet.url).load(.isPlayable)
+        expect(playable, "a silent stream is playable")
+        quiet.stop()
+
+        // The player starts long before the conversion is done, and behaves as usual afterwards.
+        let defaults = UserDefaults.standard
+        let savedMode = defaults.string(forKey: Pref.mode)
+        defer { defaults.set(savedMode, forKey: Pref.mode) }
+        defaults.set(ConversionMode.instant.rawValue, forKey: Pref.mode)
+        let model = PlayerModel()
+        let saved = (model.volume, model.isMuted, model.loops)
+        defer { (model.volume, model.isMuted, model.loops) = saved }
+        model.isMuted = true
+        model.loops = false
+        func playing() -> [String] {
+            (try? FileManager.default.contentsOfDirectory(atPath: ConversionCache.shared.streamsDirectory.path)) ?? []
+        }
+        let before = playing()
+        model.open([source])
+        try await wait("instant playback starts") { model.phase == .ready && model.time > 0.3 }
+        expect(model.time < 8, "playback starts at the beginning, at \(model.time)")
+        expect(abs(model.duration - 150) < 1, "the full length is shown from the start")
+        expect(playing().count == before.count + 1, "the stream is on disk while it plays")
+        expect(model.audioOptions.count == 2, "audio tracks are selectable, got \(model.audioOptions)")
+        if let converted = model.convertedTime {
+            // Skipping past the converted part stops just short of it.
+            model.seek(to: 149)
+            expect(model.time <= max(converted, 8), "a skip stays inside the converted part: \(model.time) of \(converted)")
+            try await wait("playback goes on after the skip") { model.isPlaying && model.player.currentTime().seconds > model.time }
+        } else {
+            print("  note: this Mac converted the sample before the skip could be tested")
+        }
+        try await wait("conversion finishes while playing", seconds: 90) { model.convertedTime == nil }
+        expect(abs(model.duration - 150) < 1, "length after conversion is \(model.duration)")
+        model.seek(to: 148)
+        try await wait("the end can be reached") { abs(model.player.currentTime().seconds - 148) < 0.5 }
+        try await wait("stops at end") { !model.isPlaying && model.time == model.duration }
+        model.close()
+        expect(model.phase == .empty, "close")
+        try await wait("closing deletes the stream") { playing() == before }
+    }
+
+    @MainActor
+    static func wait(_ what: String, seconds: Int = 10, _ condition: () -> Bool) async throws {
+        for _ in 0..<seconds * 20 {
             if condition() { checks += 1; return }
             try await Task.sleep(for: .milliseconds(50))
         }

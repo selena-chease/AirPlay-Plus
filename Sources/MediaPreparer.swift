@@ -58,14 +58,29 @@ enum MediaPreparer {
         String(decoding: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, as: UTF8.self)
     }
 
+    /// The copy prepared earlier, if it is still there.
+    static func prepared(_ source: URL, quality: ConversionQuality, cache: ConversionCache = .shared) -> URL? {
+        guard let destination = try? cache.destination(for: source, quality: quality),
+              FileManager.default.fileExists(atPath: destination.path) else { return nil }
+        cache.touch(destination)
+        return destination
+    }
+
+    /// A repackaged copy is about as large as the original.
+    static func checkSpace(for source: URL, in directory: URL) throws {
+        let needed = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        let free = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        if let free, free < needed {
+            throw FFmpegError.failed("There isn’t enough free disk space to prepare this video.")
+        }
+    }
+
     /// Returns a playable MP4, reusing an earlier copy when there is one.
     static func convert(_ source: URL, quality: ConversionQuality, cache: ConversionCache = .shared,
                         update: @escaping @Sendable (_ copying: Bool, _ progress: Double?) -> Void) async throws -> URL {
+        if let earlier = prepared(source, quality: quality, cache: cache) { return earlier }
         let destination = try cache.destination(for: source, quality: quality)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            cache.touch(destination)
-            return destination
-        }
         guard let tools = FFmpeg.locate() else { throw FFmpegError.notInstalled }
         let probe = try await tools.probe(source)
         let plan = try ConversionPlan(probe: probe, quality: quality)
@@ -84,15 +99,7 @@ enum MediaPreparer {
                                 _ update: @escaping @Sendable (Bool, Double?) -> Void) async throws {
         let partial = try cache.newPartialFile()
         defer { try? FileManager.default.removeItem(at: partial) }
-        if plan.copiesVideo {
-            // A repackaged copy is about as large as the original.
-            let needed = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-            let free = (try? cache.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage
-            if let free, free < needed {
-                throw FFmpegError.failed("There isn’t enough free disk space to prepare this video.")
-            }
-        }
+        if plan.copiesVideo { try checkSpace(for: source, in: cache.directory) }
         update(plan.copiesVideo, plan.duration == nil ? nil : 0)
         try await tools.convert(source, to: partial, plan: plan) { update(plan.copiesVideo, $0) }
         // AVFoundation identifies files by extension, so check the result under its final name.

@@ -60,6 +60,10 @@ private struct ControlBar: View {
                 Text("Playing the original file. Your AirPlay device may not support it.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if let converted = model.convertedTime {
+                Text("Still converting. You can skip ahead to \(timeLabel(max(converted - 2, 0))).")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             HStack(spacing: 10) {
                 Text(timeLabel(model.time))
                 Slider(value: Binding(get: { min(model.time, max(model.duration, 0.1)) }, set: { model.scrub(to: $0) }),

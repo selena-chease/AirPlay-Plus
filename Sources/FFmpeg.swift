@@ -61,6 +61,11 @@ struct FFmpeg {
         }
     }
 
+    /// Runs FFmpeg in `directory` until it finishes or the task is cancelled.
+    func run(_ arguments: [String], in directory: URL) async throws {
+        try await Self.run(ffmpeg, arguments, in: directory) { _ in }
+    }
+
     static func progress(fromLine line: String, duration: Double?) -> Double? {
         guard let duration, duration > 0, line.hasPrefix("out_time_us="),
               let micros = Double(line.dropFirst("out_time_us=".count)) else { return nil }
@@ -102,12 +107,13 @@ struct FFmpeg {
     /// Called on quit so a conversion never outlives the app.
     static func terminateAll() { Handle.running.terminateAll() }
 
-    private static func run(_ tool: URL, _ arguments: [String], onOutput: @escaping (Data) -> Void) async throws {
+    private static func run(_ tool: URL, _ arguments: [String], in directory: URL? = nil,
+                            onOutput: @escaping (Data) -> Void) async throws {
         let handle = Handle()
         let result: Result<Void, Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(returning: Result { try runBlocking(handle, tool, arguments, onOutput) })
+                    continuation.resume(returning: Result { try runBlocking(handle, tool, arguments, directory, onOutput) })
                 }
             }
         } onCancel: {
@@ -118,12 +124,13 @@ struct FFmpeg {
         try result.get()
     }
 
-    private static func runBlocking(_ handle: Handle, _ tool: URL, _ arguments: [String],
+    private static func runBlocking(_ handle: Handle, _ tool: URL, _ arguments: [String], _ directory: URL?,
                                     _ onOutput: (Data) -> Void) throws {
         let process = handle.process
         let stdout = Pipe(), stderr = Pipe()
         process.executableURL = tool
         process.arguments = arguments
+        if let directory { process.currentDirectoryURL = directory }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout
         process.standardError = stderr

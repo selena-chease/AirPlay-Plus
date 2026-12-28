@@ -11,9 +11,10 @@ struct MediaProbe: Decodable {
         var height: Int?
         var channels: Int?
         var disposition: [String: Int]?
+        var tags: [String: String]?
 
         enum CodingKeys: String, CodingKey {
-            case index, width, height, channels, disposition
+            case index, width, height, channels, disposition, tags
             case codecType = "codec_type", codecName = "codec_name", pixelFormat = "pix_fmt"
         }
     }
@@ -29,6 +30,15 @@ enum ConversionQuality: String, CaseIterable, Identifiable {
     var title: String { self == .best ? "Best" : "Balanced (smaller files)" }
 }
 
+enum ConversionMode: String, CaseIterable, Identifiable {
+    /// Convert the whole file, then play the prepared copy.
+    case standard
+    /// Start playing straight away and convert while the video plays.
+    case instant
+    var id: String { rawValue }
+    var title: String { self == .standard ? "Convert first, then play" : "Play right away (instant)" }
+}
+
 /// Decides, stream by stream, what can be copied untouched into an MP4 that
 /// Apple devices play, and what has to be re-encoded.
 struct ConversionPlan {
@@ -37,7 +47,7 @@ struct ConversionPlan {
 
     var videoIndex: Int
     var video: Video
-    var audio: [(index: Int, action: Audio)]
+    var audio: [(index: Int, action: Audio, language: String?)]
     var subtitles: [Int]
     var duration: Double?
     var quality: ConversionQuality
@@ -71,8 +81,9 @@ struct ConversionPlan {
 
         videoIndex = stream.index
         audio = probe.streams.filter { $0.codecType == "audio" }.map { track in
-            if Self.copyableAudio.contains(track.codecName ?? "") { return (track.index, .copy) }
-            return (track.index, (track.channels ?? 2) > 2 ? .surroundEAC3 : .stereoAAC)
+            let language = track.tags?.first { $0.key.lowercased() == "language" }?.value
+            if Self.copyableAudio.contains(track.codecName ?? "") { return (track.index, .copy, language) }
+            return (track.index, (track.channels ?? 2) > 2 ? .surroundEAC3 : .stereoAAC, language)
         }
         subtitles = forceEncode ? [] : probe.streams.filter {
             $0.codecType == "subtitle" && Self.textSubtitles.contains($0.codecName ?? "")
@@ -82,17 +93,64 @@ struct ConversionPlan {
         self.quality = quality
     }
 
+    /// Seconds of video in each piece of an instant stream.
+    static let segmentLength = 4
+
     func arguments(source: URL, destination: URL) -> [String] {
-        var args = ["-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1", "-y",
-                    "-protocol_whitelist", "file,pipe", "-fflags", "+genpts",
+        var args = ["-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1", "-y"] + streams(source, keyframes: nil)
+        for index in subtitles { args += ["-map", "0:\(index)"] }
+        if !subtitles.isEmpty { args += ["-c:s", "mov_text"] }
+        // The receiver shows this instead of the cached file's name.
+        args += ["-metadata", "title=" + source.deletingPathExtension().lastPathComponent]
+        return args + ["-f", "mp4", "file:" + destination.path]
+    }
+
+    /// Writes a stream that can be played while it grows, into FFmpeg's working directory.
+    /// Each audio track becomes its own rendition so it stays selectable. Subtitles are left out.
+    func streamArguments(source: URL) -> [String] {
+        var renditions = [audio.isEmpty ? "v:0" : "v:0,agroup:audio"]
+        for (output, track) in audio.enumerated() {
+            var rendition = "a:\(output),agroup:audio,default:\(output == 0 ? "yes" : "no")"
+            // Anything but a plain language code would break the rendition list.
+            if let language = track.language, (2...3).contains(language.count),
+               language.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                rendition += ",language:\(language.lowercased())"
+            }
+            renditions.append(rendition)
+        }
+        let args = ["-nostdin", "-v", "error", "-nostats", "-y"] + streams(source, keyframes: Self.segmentLength) + [
+            "-f", "hls", "-hls_time", "\(Self.segmentLength)", "-hls_playlist_type", "event",
+            "-hls_segment_type", "fmp4", "-hls_flags", "independent_segments+temp_file",
+        ]
+        // FFmpeg only numbers the files and lists the tracks when there is more than the picture.
+        if audio.isEmpty {
+            return args + ["-hls_fmp4_init_filename", "init_0.mp4", "-hls_segment_filename", "part_0_%05d.m4s", "track_0.m3u8"]
+        }
+        return args + [
+            "-hls_fmp4_init_filename", "init_%v.mp4", "-hls_segment_filename", "part_%v_%05d.m4s",
+            "-master_pl_name", "stream.m3u8", "-var_stream_map", renditions.joined(separator: " "),
+            "track_%v.m3u8",
+        ]
+    }
+
+    /// The playlist a player opens.
+    var streamPlaylist: String { audio.isEmpty ? "track_0.m3u8" : "stream.m3u8" }
+    /// The playlists FFmpeg writes: one for the picture and one for each audio track.
+    var streamTrackPlaylists: [String] { (0...audio.count).map { "track_\($0).m3u8" } }
+
+    /// The input, and the picture and sound to take from it. A stream needs a keyframe at the start of every piece.
+    private func streams(_ source: URL, keyframes: Int?) -> [String] {
+        var args = ["-protocol_whitelist", "file,pipe", "-fflags", "+genpts",
                     "-i", "file:" + source.path, "-map_chapters", "-1", "-dn",
                     "-map", "0:\(videoIndex)"]
+        let forced = keyframes.map { ["-force_key_frames", "expr:gte(t,n_forced*\($0))"] } ?? []
         switch video {
         case .copyH264: args += ["-c:v", "copy"]
         case .copyHEVC: args += ["-c:v", "copy", "-tag:v", "hvc1"]
-        case .encodeH264: args += encoder("h264_videotoolbox", ["-profile:v", "high", "-pix_fmt", "yuv420p"])
-        case .encodeHEVC: args += encoder("hevc_videotoolbox", ["-tag:v", "hvc1", "-pix_fmt", "yuv420p"])
-        case .encodeHEVC10: args += encoder("hevc_videotoolbox", ["-tag:v", "hvc1", "-profile:v", "main10", "-pix_fmt", "p010le"])
+        case .encodeH264: args += encoder("h264_videotoolbox", ["-profile:v", "high", "-pix_fmt", "yuv420p"]) + forced
+        case .encodeHEVC: args += encoder("hevc_videotoolbox", ["-tag:v", "hvc1", "-pix_fmt", "yuv420p"]) + forced
+        case .encodeHEVC10:
+            args += encoder("hevc_videotoolbox", ["-tag:v", "hvc1", "-profile:v", "main10", "-pix_fmt", "p010le"]) + forced
         }
         for (output, track) in audio.enumerated() {
             args += ["-map", "0:\(track.index)"]
@@ -102,11 +160,7 @@ struct ConversionPlan {
             case .surroundEAC3: args += ["-c:a:\(output)", "eac3", "-b:a:\(output)", "640k", "-ac:a:\(output)", "6"]
             }
         }
-        for index in subtitles { args += ["-map", "0:\(index)"] }
-        if !subtitles.isEmpty { args += ["-c:s", "mov_text"] }
-        // The receiver shows this instead of the cached file's name.
-        args += ["-metadata", "title=" + source.deletingPathExtension().lastPathComponent]
-        return args + ["-f", "mp4", "file:" + destination.path]
+        return args
     }
 
     private func encoder(_ name: String, _ options: [String]) -> [String] {

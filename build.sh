@@ -33,7 +33,10 @@ swiftc \
     -o "${MACOS_DIR}/${APP_NAME}"
 
 # 2. Generate AppIcon.icns from the original generated artwork
-swift "${SCRIPT_DIR}/Scripts/make_icon.swift" "${ICONSET_DIR}"
+swiftc -parse-as-library -swift-version 5 \
+    "${SCRIPT_DIR}/Sources/AppIcon.swift" "${SCRIPT_DIR}/Scripts/make_icon.swift" \
+    -o "${STAGE_DIR}/make_icon"
+"${STAGE_DIR}/make_icon" "${ICONSET_DIR}"
 iconutil -c icns "${ICONSET_DIR}" -o "${RESOURCES_DIR}/AppIcon.icns"
 
 # 3. Copy Info.plist

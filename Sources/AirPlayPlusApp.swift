@@ -22,6 +22,9 @@ struct AirPlayPlusApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         ConversionCache.shared.removePartialFiles()
+        ConversionCache.shared.removeStreams()
+        // A rebuilt or replaced bundle loses its custom icon, so put it back.
+        if Pref.selectedAppIcon != .classic { Pref.selectedAppIcon.apply() }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -30,5 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    func applicationWillTerminate(_ notification: Notification) { FFmpeg.terminateAll() }
+    func applicationWillTerminate(_ notification: Notification) {
+        FFmpeg.terminateAll()
+        ConversionCache.shared.removeStreams()
+    }
 }

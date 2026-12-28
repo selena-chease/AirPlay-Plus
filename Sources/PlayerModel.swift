@@ -36,6 +36,8 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var canPlayOriginal = false
     /// Playing a file that a receiver may refuse.
     @Published private(set) var airPlayMayFail = false
+    /// How far an instant stream has been converted. Nil once the whole video can be played.
+    @Published private(set) var convertedTime: Double?
 
     @Published var volume: Float { didSet { player.volume = volume; defaults.set(volume, forKey: Pref.volume) } }
     @Published var isMuted: Bool { didSet { player.isMuted = isMuted; defaults.set(isMuted, forKey: Pref.muted) } }
@@ -57,6 +59,7 @@ final class PlayerModel: ObservableObject {
     private var isSeeking = false
     private var pendingSeek: Double?
     private var activity: NSObjectProtocol?
+    private var stream: InstantStream?
 
     var current: URL? { playlist.indices.contains(index) ? playlist[index] : nil }
     /// The file AVPlayer has open, which may be a prepared copy.
@@ -156,7 +159,11 @@ final class PlayerModel: ObservableObject {
             if compatibility.airPlayReady { return await start(source, airPlayReady: true) }
             canPlayOriginal = compatibility.playableHere
             do {
-                let prepared = try await MediaPreparer.convert(source, quality: Pref.conversionQuality) { copying, progress in
+                let quality = Pref.conversionQuality
+                if Pref.conversionMode == .instant, MediaPreparer.prepared(source, quality: quality) == nil {
+                    return try await startStream(source, quality: quality)
+                }
+                let prepared = try await MediaPreparer.convert(source, quality: quality) { copying, progress in
                     Task { @MainActor in
                         guard self.current == source, case .preparing = self.phase else { return }
                         self.phase = .preparing(copying: copying, progress: progress)
@@ -174,8 +181,24 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    /// Plays `source` while it is still being converted.
+    private func startStream(_ source: URL, quality: ConversionQuality) async throws {
+        let stream = try await InstantStream.start(source, quality: quality) { [weak self] error in
+            Task { @MainActor in
+                guard let self, self.current == source, self.convertedTime != nil else { return }
+                self.phase = .failed(message: error.localizedDescription, needsFFmpeg: false)
+            }
+        }
+        guard !Task.isCancelled else { return stream.stop() }
+        self.stream = stream
+        await start(stream.url, airPlayReady: true, streamLength: stream.duration ?? 0)
+    }
+
     private func unloadItem() {
         itemSubscriptions.removeAll()
+        stream?.stop()
+        stream = nil
+        convertedTime = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         audioOptions = []; subtitleOptions = []
@@ -186,9 +209,11 @@ final class PlayerModel: ObservableObject {
         isScrubbing = false; isSeeking = false; pendingSeek = nil
     }
 
-    private func start(_ url: URL, airPlayReady: Bool) async {
+    /// `streamLength` is given for an instant stream, whose own length isn't known until it is complete.
+    private func start(_ url: URL, airPlayReady: Bool, streamLength: Double? = nil) async {
         let asset = AVURLAsset(url: url)
-        let length = (try? await asset.load(.duration))?.seconds ?? 0
+        var length = streamLength ?? 0
+        if streamLength == nil { length = (try? await asset.load(.duration))?.seconds ?? 0 }
         let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
         let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
         guard !Task.isCancelled else { return }
@@ -201,6 +226,7 @@ final class PlayerModel: ObservableObject {
         legibleGroup = legible ?? nil
         audioOptions = Self.options(audibleGroup)
         subtitleOptions = Self.options(legibleGroup)
+        if streamLength != nil { followConversion(of: item) }
 
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item else { return }
@@ -220,6 +246,23 @@ final class PlayerModel: ObservableObject {
         phase = .ready
         if defaults.bool(forKey: Pref.autoplay) { player.play() }
         if let current { NSDocumentController.shared.noteNewRecentDocumentURL(current) }
+    }
+
+    private func followConversion(of item: AVPlayerItem) {
+        convertedTime = 0
+        Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self, weak item] _ in
+            guard let self, let item, self.convertedTime != nil,
+                  let end = item.seekableTimeRanges.last?.timeRangeValue.end.seconds, end.isFinite else { return }
+            self.convertedTime = end
+            // Sources that don't declare a length grow as they are converted.
+            if end > self.duration { self.duration = end }
+        }.store(in: &itemSubscriptions)
+        // The stream gets a length of its own when the last piece has been written.
+        item.publisher(for: \.duration).receive(on: DispatchQueue.main).sink { [weak self] length in
+            guard let self, length.isNumeric, length.seconds > 0 else { return }
+            self.duration = length.seconds
+            self.convertedTime = nil
+        }.store(in: &itemSubscriptions)
     }
 
     private func reachedEnd() {
@@ -264,7 +307,13 @@ final class PlayerModel: ObservableObject {
     /// Only one seek runs at a time; the latest request wins.
     func seek(to seconds: Double, tolerance: CMTime = .zero) {
         guard phase == .ready, let item = player.currentItem else { return }
-        let target = min(max(seconds, 0), duration > 0 ? duration : .greatestFiniteMagnitude)
+        var limit = duration > 0 ? duration : .greatestFiniteMagnitude
+        if let convertedTime {
+            // Stay a little behind the conversion, but never jump backwards because of it.
+            let playing = player.currentTime().seconds
+            limit = min(limit, max(convertedTime - 2, playing.isFinite ? playing : 0))
+        }
+        let target = min(max(seconds, 0), limit)
         time = target
         pendingSeek = target
         guard !isSeeking else { return }

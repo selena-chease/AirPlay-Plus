@@ -29,6 +29,17 @@ struct ConversionCache {
         for file in files() where file.url.pathExtension == "partial" { try? FileManager.default.removeItem(at: file.url) }
     }
 
+    /// Where instant streams live while they play. They are never kept.
+    var streamsDirectory: URL { directory.deletingLastPathComponent().appendingPathComponent("Streams", isDirectory: true) }
+
+    func newStreamDirectory() throws -> URL {
+        let url = streamsDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func removeStreams() { try? FileManager.default.removeItem(at: streamsDirectory) }
+
     func touch(_ url: URL) {
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
     }

@@ -42,6 +42,11 @@
 	<string>AirPlayPlus plays the videos you open from network shares.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AirPlayPlus streams video to the Apple TV or AirPlay display you choose.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
