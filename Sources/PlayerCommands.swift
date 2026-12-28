@@ -28,6 +28,10 @@ struct PlayerCommands: Commands {
             }
             Toggle("Loop", isOn: $model.loops).keyboardShortcut("l")
             Divider()
+            Button("Add Subtitle File…") { model.showSubtitlePanel() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(model.phase != .ready || model.isAddingSubtitles)
+            Divider()
             Button("Volume Up") { model.changeVolume(by: 0.05) }.keyboardShortcut(.upArrow, modifiers: [])
             Button("Volume Down") { model.changeVolume(by: -0.05) }.keyboardShortcut(.downArrow, modifiers: [])
             Toggle("Mute", isOn: $model.isMuted).keyboardShortcut("m", modifiers: [])

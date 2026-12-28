@@ -12,10 +12,15 @@ final class StreamServer: @unchecked Sendable {
     private let token = UUID().uuidString.lowercased()
     /// The playlist players open first.
     private var entry = ""
-    private static let types = ["m3u8": "application/vnd.apple.mpegurl", "mp4": "video/mp4", "m4s": "video/iso.segment"]
+    private static let types = ["m3u8": "application/vnd.apple.mpegurl", "mp4": "video/mp4", "m4s": "video/iso.segment",
+                                "vtt": "text/vtt; charset=utf-8"]
 
-    init(directory: URL) throws {
+    /// Supplies files that aren't on disk, by name.
+    private let generated: @Sendable (String) -> Data?
+
+    init(directory: URL, generated: @escaping @Sendable (String) -> Data? = { _ in nil }) throws {
         self.directory = directory
+        self.generated = generated
         listener = try NWListener(using: .tcp)
     }
 
@@ -83,7 +88,8 @@ final class StreamServer: @unchecked Sendable {
         var status = "404 Not Found", headers: [String] = [], body = Data()
         if request.count == 3, request[0] == "GET" || request[0] == "HEAD", let file = file(for: String(request[1])) {
             let range = lines.dropFirst().first { $0.lowercased().hasPrefix("range:") }
-            (status, headers, body) = Self.response(for: file, range: range, isEntry: file.lastPathComponent == entry)
+            (status, headers, body) = Self.response(for: file, contents: generated(file.lastPathComponent), range: range,
+                                                      isEntry: [entry, StreamSubtitles.master].contains(file.lastPathComponent))
         }
         var text = "HTTP/1.1 \(status)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\n"
         for header in headers { text += header + "\r\n" }
@@ -102,8 +108,8 @@ final class StreamServer: @unchecked Sendable {
         return directory.appendingPathComponent(parts[2])
     }
 
-    static func response(for file: URL, range: String?, isEntry: Bool) -> (status: String, headers: [String], body: Data) {
-        guard var data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return ("404 Not Found", [], Data()) }
+    static func response(for file: URL, contents: Data?, range: String?, isEntry: Bool) -> (status: String, headers: [String], body: Data) {
+        guard var data = contents ?? (try? Data(contentsOf: file, options: .mappedIfSafe)) else { return ("404 Not Found", [], Data()) }
         var headers = ["Content-Type: \(types[file.pathExtension] ?? "application/octet-stream")"]
         if file.pathExtension == "m3u8" {
             headers.append("Cache-Control: no-cache")

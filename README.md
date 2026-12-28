@@ -31,7 +31,7 @@ Apple's AirPlay protocol only accepts a strict subset of MP4/MOV containers and 
 - **Zero-loss remuxing** for H.264 and HEVC inside MKV, AVI, MTS, TS, and more
 - **Hardware VideoToolbox encoding** (H.264 up to 1080p, HEVC above, 10-bit Main10 HEVC for 10-bit sources)
 - **Surround & multi-track audio**: preserves AAC, AC-3, E-AC-3, and ALAC; transcodes DTS, TrueHD, FLAC, Opus, and MP3 to 256 kbps stereo AAC or 640 kbps 5.1 E-AC-3
-- **Text subtitles**: preserves all embedded SRT, ASS, SSA, WebVTT, and `mov_text` tracks
+- **Text subtitles**: keeps all embedded SRT, ASS, SSA, WebVTT, and `mov_text` tracks in both conversion modes, and adds external `.srt`, `.vtt`, `.ass` and `.ssa` files while a video plays
 - **Instant replay cache**: SHA-256 keyed prepared cache with configurable size limit and LRU eviction
 - **Clean floating UI**: auto-hiding glass control bar, AirPlay route picker, playback speed (`0.5×`–`2×`), playlists, and loop mode
 
@@ -84,7 +84,7 @@ Run the full regression suite or a specific test group:
 
 ```sh
 ./Scripts/test_core.sh
-./Scripts/test_core.sh formats   # groups: core, formats, workflow, player, instant
+./Scripts/test_core.sh formats   # groups: core, formats, workflow, player, instant, subtitles-prepared, subtitles-instant
 ```
 
 ## How Files Are Handled
@@ -98,8 +98,9 @@ AirPlayPlus inspects each file using `AVURLAsset` (and `ffprobe` when needed) be
 | VP9, AV1, Xvid, MPEG-2, WMV, ProRes, 10-bit H.264… | **Hardware re-encoded** via VideoToolbox: H.264 up to 1080p, HEVC above, 10-bit `p010le` HEVC for 10-bit sources |
 | AAC, AC-3, E-AC-3, ALAC audio | **Copied** untouched across all audio tracks |
 | DTS, TrueHD, FLAC, Opus, MP3… | **Transcoded**: 256 kbps AAC for stereo, 640 kbps 5.1 E-AC-3 for surround (`>2` channels) |
-| SRT, ASS, SSA, WebVTT, `mov_text` subtitles | **Preserved** as `mov_text` tracks |
-| PGS, VobSub (image subtitles) & external `.srt` files | Not supported (skipped) |
+| SRT, ASS, SSA, WebVTT, `mov_text` subtitles | **Kept** as `mov_text` tracks, or as WebVTT tracks in instant mode. Styling such as ASS positions and colours is lost |
+| External `.srt`, `.vtt`, `.ass`, `.ssa` files | **Added** as a track of the video, so AirPlay devices show them too. See [External subtitles](#external-subtitles) |
+| PGS, VobSub (image subtitles) | Not supported (skipped) |
 
 ### Supported Extensions
 
@@ -114,7 +115,7 @@ Choose in **Settings → Conversion → When a video needs converting**.
 | Convert first, then play (default) | Playback starts once the whole video has been converted. The prepared copy is kept, so the same video opens straight away next time |
 | Play right away (instant) | Playback starts within seconds and the rest is converted while the video plays |
 
-In instant mode you can skip ahead as far as the video has been converted; the player shows how far that is. Subtitles inside the file aren't included, and the converted video is deleted when you close it. A video that already has a prepared copy plays from that copy in either mode.
+In instant mode you can skip ahead as far as the video has been converted; the player shows how far that is. The converted video is deleted when you close it. A video that already has a prepared copy plays from that copy in either mode.
 
 Instant mode streams the video from a small server inside the app, on a random port and an unguessable address, which stops when the video is closed. Your AirPlay device fetches the stream from your Mac over the local network, so if the macOS firewall asks whether AirPlayPlus may accept incoming connections, allow it.
 
@@ -168,10 +169,20 @@ Open Settings with `⌘,` (`SettingsView.swift`):
 | `⌘←` / `⌘→` | Previous / next video in playlist |
 | `⌘L` | Toggle loop |
 | `⌘O` | Open one or more videos |
+| `⇧⌘S` | Add subtitle files to the current video |
 | `⇧⌘W` | Close current video |
 | `Double-click` | Toggle full screen |
 
 Speed (`0.5×`, `0.75×`, `1×`, `1.25×`, `1.5×`, `2×`), audio track, subtitles, and loop are in the **gear menu**. The **AirPlay** route picker is next to it.
+
+## External subtitles
+
+While a video is open, choose **Add Subtitle File…** in the gear menu or the **Playback** menu (<kbd>⇧⌘S</kbd>), or drop subtitle files onto the window. You can add several and switch between them in the gear menu. The original video and subtitle files are never changed.
+
+- The text encoding is detected, so older files in Windows-1250, ISO-8859-2, Windows-1251 and similar encodings work.
+- A language code at the end of the name, as in `Movie.en.srt`, sets the track's language.
+- In an instant stream the subtitles are added without converting again. For any other video, the app makes a temporary copy that includes them, without re-encoding. That takes as much free disk space as the video, and the copy is deleted when you close the video.
+- This needs FFmpeg, even for videos that otherwise play without it.
 
 ## Architecture
 
@@ -180,6 +191,7 @@ Speed (`0.5×`, `0.75×`, `1×`, `1.25×`, `1.5×`, `2×`), audio track, subtitl
 | `Sources/AirPlayPlusApp.swift` | App entry point, hidden-titlebar window scene, `AppDelegate` lifecycle & `.partial` cleanup |
 | `Sources/PlayerModel.swift` | `AVPlayer` state machine, playlist, track selection, AirPlay detection, sleep assertion |
 | `Sources/MediaPreparer.swift` | `AVURLAsset` compatibility inspection, disk space check, `FFmpeg` orchestration & fallback |
+| `Sources/Subtitles.swift` | Reads external subtitle files, and turns WebVTT into the subtitle tracks of an instant stream |
 | `Sources/ConversionPlan.swift` | `ffprobe` JSON decoding and per-stream copy vs. VideoToolbox/audio/subtitle argument builder |
 | `Sources/ConversionCache.swift` | SHA-256 cache addressing, `.partial` management, and LRU eviction |
 | `Sources/FFmpeg.swift` | Binary discovery, async `Process` wrapper, progress parsing, and termination on quit |

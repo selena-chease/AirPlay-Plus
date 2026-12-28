@@ -24,6 +24,9 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .navigationTitle(model.title)
         .dropDestination(for: URL.self) { urls, _ in model.open(urls) } isTargeted: { isDropTarget = $0 }
+        .alert("Can’t add subtitles", isPresented: Binding(get: { model.subtitleError != nil },
+                                                            set: { if !$0 { model.subtitleError = nil } })) {
+        } message: { Text(model.subtitleError ?? "") }
     }
 }
 

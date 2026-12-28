@@ -15,7 +15,7 @@ swiftc -Onone -parse-as-library -swift-version 5 \
 
 # The groups are independent, so run them side by side.
 pids=()
-for group in ${@:-core formats workflow player instant}; do
+for group in ${@:-core formats workflow player instant subtitles-prepared subtitles-instant}; do
     mkdir "$STAGE/$group"
     "$STAGE/core-regressions" "$STAGE/$group" "$group" &
     pids+=($!)

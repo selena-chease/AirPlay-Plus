@@ -36,6 +36,10 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var canPlayOriginal = false
     /// Playing a file that a receiver may refuse.
     @Published private(set) var airPlayMayFail = false
+    /// Subtitle files are being read and added to the video.
+    @Published private(set) var isAddingSubtitles = false
+    /// Why the last subtitle files couldn't be added.
+    @Published var subtitleError: String?
     /// How far an instant stream has been converted. Nil once the whole video can be played.
     @Published private(set) var convertedTime: Double?
 
@@ -60,10 +64,18 @@ final class PlayerModel: ObservableObject {
     private var pendingSeek: Double?
     private var activity: NSObjectProtocol?
     private var stream: InstantStream?
+    private var subtitleTask: Task<Void, Never>?
+    private var externalSubtitles: [ExternalSubtitle] = []
+    /// Holds this video's converted subtitle files and the copy that includes them. Deleted with the video.
+    private var subtitleDirectory: URL?
+    /// The file that played before subtitle files were added to a copy of it.
+    private var fileWithoutExternalSubtitles: URL?
 
     var current: URL? { playlist.indices.contains(index) ? playlist[index] : nil }
     /// The file AVPlayer has open, which may be a prepared copy.
     var playingFile: URL? { (player.currentItem?.asset as? AVURLAsset)?.url }
+    /// The file to keep on disk: adding more subtitle files starts from it again.
+    var fileInUse: URL? { fileWithoutExternalSubtitles ?? playingFile }
     var title: String { current?.deletingPathExtension().lastPathComponent ?? "AirPlayPlus" }
     var hasNext: Bool { index + 1 < playlist.count }
     var hasPrevious: Bool { index > 0 }
@@ -108,6 +120,11 @@ final class PlayerModel: ObservableObject {
     @discardableResult
     func open(_ urls: [URL]) -> Bool {
         let videos = urls.filter { $0.isFileURL && VideoTypes.isVideo($0) }
+        let subtitles = urls.filter { $0.isFileURL && SubtitleTypes.isSubtitle($0) }
+        if videos.isEmpty, !subtitles.isEmpty, phase == .ready {
+            addSubtitles(subtitles)
+            return true
+        }
         guard !videos.isEmpty else {
             if let first = urls.first, phase == .empty {
                 phase = .failed(message: "“\(first.lastPathComponent)” isn’t a supported video file.", needsFFmpeg: false)
@@ -196,6 +213,17 @@ final class PlayerModel: ObservableObject {
 
     private func unloadItem() {
         itemSubscriptions.removeAll()
+        subtitleTask?.cancel()
+        // The task may still be writing there, so wait for it before deleting.
+        if let subtitleDirectory {
+            Task.detached { [subtitleTask] in
+                await subtitleTask?.value
+                try? FileManager.default.removeItem(at: subtitleDirectory)
+            }
+        }
+        subtitleTask = nil; subtitleDirectory = nil
+        externalSubtitles = []; fileWithoutExternalSubtitles = nil
+        isAddingSubtitles = false; subtitleError = nil
         stream?.stop()
         stream = nil
         convertedTime = nil
@@ -210,23 +238,33 @@ final class PlayerModel: ObservableObject {
     }
 
     /// `streamLength` is given for an instant stream, whose own length isn't known until it is complete.
-    private func start(_ url: URL, airPlayReady: Bool, streamLength: Double? = nil) async {
+    /// `continuing` replaces the current item with one that has more subtitles, and shows the last of them.
+    private func start(_ url: URL, airPlayReady: Bool, streamLength: Double? = nil, continuing: Bool = false) async {
         let asset = AVURLAsset(url: url)
         var length = streamLength ?? 0
         if streamLength == nil { length = (try? await asset.load(.duration))?.seconds ?? 0 }
         let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
         let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
+        let subtitles = await Self.subtitleOptions(legible ?? nil, in: asset)
         guard !Task.isCancelled else { return }
 
         let item = AVPlayerItem(asset: asset)
+        let audio = selectedAudio
+        itemSubscriptions.removeAll()
         item.audioTimePitchAlgorithm = .timeDomain
         duration = length.isFinite ? length : 0
         airPlayMayFail = !airPlayReady
         audibleGroup = audible ?? nil
         legibleGroup = legible ?? nil
         audioOptions = Self.options(audibleGroup)
-        subtitleOptions = Self.options(legibleGroup)
-        if streamLength != nil { followConversion(of: item) }
+        subtitleOptions = subtitles
+        if streamLength != nil { followConversion(of: item, from: continuing ? convertedTime ?? length : 0) }
+        if continuing {
+            if let audio, let audibleGroup, audibleGroup.options.indices.contains(audio) {
+                item.select(audibleGroup.options[audio], in: audibleGroup)
+            }
+            if let added = subtitles.last, let legibleGroup { item.select(legibleGroup.options[added.id], in: legibleGroup) }
+        }
 
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item else { return }
@@ -241,6 +279,7 @@ final class PlayerModel: ObservableObject {
         NotificationCenter.default.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refreshSelection() }.store(in: &itemSubscriptions)
 
+        if continuing { return await resume(with: item) }
         player.replaceCurrentItem(with: item)
         player.defaultRate = speed
         phase = .ready
@@ -248,8 +287,30 @@ final class PlayerModel: ObservableObject {
         if let current { NSDocumentController.shared.noteNewRecentDocumentURL(current) }
     }
 
-    private func followConversion(of item: AVPlayerItem) {
-        convertedTime = 0
+    /// Swaps the item without losing the position.
+    private func resume(with item: AVPlayerItem) async {
+        let position = pendingSeek ?? time, wasPlaying = player.rate != 0
+        pendingSeek = nil
+        isSeeking = true
+        player.pause()
+        player.replaceCurrentItem(with: item)
+        while item.status == .unknown, player.currentItem === item, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+        guard player.currentItem === item, item.status == .readyToPlay else { return }
+        // Skips made in the meantime are waiting in `pendingSeek`.
+        var target: Double? = position
+        while let next = target, player.currentItem === item {
+            await player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            target = pendingSeek
+            pendingSeek = nil
+        }
+        guard player.currentItem === item else { return }
+        isSeeking = false
+        refreshSelection()
+        if wasPlaying { player.play() }
+    }
+
+    private func followConversion(of item: AVPlayerItem, from converted: Double) {
+        convertedTime = converted
         Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { [weak self, weak item] _ in
             guard let self, let item, self.convertedTime != nil,
                   let end = item.seekableTimeRanges.last?.timeRangeValue.end.seconds, end.isFinite else { return }
@@ -341,6 +402,53 @@ final class PlayerModel: ObservableObject {
         refreshSelection()
     }
 
+    func showSubtitlePanel() {
+        guard phase == .ready, !isAddingSubtitles else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = SubtitleTypes.contentTypes
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = current?.deletingLastPathComponent()
+        panel.message = "Choose subtitles for “\(title)”"
+        if panel.runModal() == .OK { addSubtitles(panel.urls) }
+    }
+
+    /// Adds subtitle files as tracks of the video itself, so an AirPlay receiver shows them too.
+    /// The video keeps playing until they are ready.
+    func addSubtitles(_ urls: [URL]) {
+        guard phase == .ready, !isAddingSubtitles, !urls.isEmpty, let playing = playingFile else { return }
+        isAddingSubtitles = true
+        subtitleError = nil
+        subtitleTask = Task {
+            do {
+                let directory = try subtitleDirectory ?? ConversionCache.shared.newStreamDirectory()
+                subtitleDirectory = directory
+                var added: [ExternalSubtitle] = []
+                for url in urls { added.append(try await ExternalSubtitle.load(url, into: directory)) }
+                try Task.checkCancellation()
+                if let stream {
+                    added.forEach(stream.add)
+                    await start(stream.url, airPlayReady: true, streamLength: duration, continuing: true)
+                } else {
+                    let source = fileWithoutExternalSubtitles ?? playing
+                    let copy = try await MediaPreparer.adding(externalSubtitles + added, to: source, title: title, in: directory)
+                    try Task.checkCancellation()
+                    await start(copy, airPlayReady: !airPlayMayFail, continuing: true)
+                    try Task.checkCancellation()
+                    if fileWithoutExternalSubtitles == nil {
+                        fileWithoutExternalSubtitles = source
+                    } else {
+                        try? FileManager.default.removeItem(at: playing.deletingLastPathComponent())
+                    }
+                }
+                externalSubtitles += added
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                subtitleError = error.localizedDescription
+            }
+            if !Task.isCancelled { isAddingSubtitles = false }
+        }
+    }
+
     func selectSubtitle(_ id: Int?) {
         guard let group = legibleGroup else { return }
         player.currentItem?.select(id.map { group.options[$0] }, in: group)
@@ -354,15 +462,52 @@ final class PlayerModel: ObservableObject {
             return group.options.firstIndex(of: option)
         }
         selectedAudio = selected(audibleGroup)
-        selectedSubtitle = selected(legibleGroup)
+        // The system may pick a hidden, forced-only option, which looks the same as no subtitles.
+        selectedSubtitle = selected(legibleGroup).flatMap { id in subtitleOptions.contains { $0.id == id } ? id : nil }
     }
 
     private static func options(_ group: AVMediaSelectionGroup?) -> [TrackOption] {
         guard let group else { return [] }
-        let names = group.options.map(\.displayName)
-        return names.enumerated().map { index, name in
-            let repeated = names.filter { $0 == name }.count > 1
-            return TrackOption(id: index, title: repeated ? "\(name) (\(index + 1))" : name)
+        return numbered(group.options.enumerated().map { TrackOption(id: $0, title: $1.displayName) })
+    }
+
+    /// AVFoundation offers every MP4 subtitle track a second time as "forced only", which is usually
+    /// empty. Apple asks players not to list those.
+    private static func subtitleOptions(_ group: AVMediaSelectionGroup?, in asset: AVAsset) async -> [TrackOption] {
+        guard let group else { return [] }
+        var options: [TrackOption] = []
+        for (index, option) in group.options.enumerated() where !option.hasMediaCharacteristic(.containsOnlyForcedSubtitles) {
+            let name = option.displayName
+            var title = try? await AVMetadataItem.metadataItems(from: option.commonMetadata, filteredByIdentifier: .commonIdentifierTitle)
+                .first?.load(.stringValue)
+            if title == nil { title = await trackName(of: option, in: asset) }
+            let unknown = option.extendedLanguageTag.map { $0 == "und" } ?? true
+            // A stream's untitled tracks are named after their language, which `name` already says.
+            if let title, !title.isEmpty, title != option.extendedLanguageTag.flatMap(StreamSubtitles.languageName),
+               !name.localizedCaseInsensitiveContains(title) {
+                let complete = unknown || title.localizedCaseInsensitiveContains(name)
+                options.append(TrackOption(id: index, title: complete ? title : "\(name) – \(title)"))
+            } else {
+                options.append(TrackOption(id: index, title: name))
+            }
+        }
+        return numbered(options)
+    }
+
+    /// The name FFmpeg gives a track in an MP4, which AVFoundation leaves out of the option itself.
+    private static func trackName(of option: AVMediaSelectionOption, in asset: AVAsset) async -> String? {
+        guard let id = (option.propertyList() as? [String: Any])?["MediaSelectionOptionsPersistentID"] as? Int,
+              let track = try? await asset.load(.tracks).first(where: { Int($0.trackID) == id }),
+              let metadata = try? await track.load(.metadata),
+              let name = metadata.first(where: { $0.identifier?.rawValue == "uiso/name" }),
+              let data = try? await name.load(.dataValue) else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .controlCharacters)
+    }
+
+    private static func numbered(_ options: [TrackOption]) -> [TrackOption] {
+        options.enumerated().map { index, option in
+            let repeated = options.filter { $0.title == option.title }.count > 1
+            return repeated ? TrackOption(id: option.id, title: "\(option.title) (\(index + 1))") : option
         }
     }
 

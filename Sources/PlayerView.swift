@@ -60,6 +60,12 @@ private struct ControlBar: View {
                 Text("Playing the original file. Your AirPlay device may not support it.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if model.isAddingSubtitles {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Adding subtitles…").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             if let converted = model.convertedTime {
                 Text("Still converting. You can skip ahead to \(timeLabel(max(converted - 2, 0))).")
                     .font(.callout).foregroundStyle(.secondary)
@@ -141,6 +147,7 @@ private struct OptionsMenu: View {
                     ForEach(model.subtitleOptions) { Text($0.title).tag($0.id) }
                 }
             }
+            Button("Add Subtitle File…") { model.showSubtitlePanel() }.disabled(model.isAddingSubtitles)
             Divider()
             Toggle("Loop", isOn: $model.loops)
         } label: {

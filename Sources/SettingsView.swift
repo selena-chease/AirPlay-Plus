@@ -35,7 +35,7 @@ struct SettingsView: View {
                 Text("Conversion")
             } footer: {
                 Text(mode == ConversionMode.instant.rawValue
-                     ? "Playback starts within seconds and the video is converted while it plays. You can skip ahead as far as it has been converted. Subtitles aren’t included and the result isn’t kept."
+                     ? "Playback starts within seconds and the video is converted while it plays. You can skip ahead as far as it has been converted. The result isn’t kept."
                      : "Playback starts when the whole video has been converted. The result is kept, so the same video opens straight away next time.")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Using \(cacheSize.formatted(.byteCount(style: .file)))") {
                     Button("Clear") {
-                        ConversionCache.shared.trim(to: 0, keeping: PlayerModel.shared.playingFile)
+                        ConversionCache.shared.trim(to: 0, keeping: PlayerModel.shared.fileInUse)
                         refresh()
                     }
                     .disabled(cacheSize == 0)

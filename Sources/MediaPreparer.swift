@@ -83,15 +83,48 @@ enum MediaPreparer {
         let destination = try cache.destination(for: source, quality: quality)
         guard let tools = FFmpeg.locate() else { throw FFmpegError.notInstalled }
         let probe = try await tools.probe(source)
-        let plan = try ConversionPlan(probe: probe, quality: quality)
-        do {
-            try await attempt(plan, tools, source, destination, cache, update)
-        } catch where plan.copiesVideo && !(error is CancellationError) {
-            // Some streams (old AVIs, damaged recordings) can't be repackaged as is.
-            let fallback = try ConversionPlan(probe: probe, quality: quality, forceEncode: true)
-            try await attempt(fallback, tools, source, destination, cache, update)
+        var failure: Error?
+        for plan in try ConversionPlan.attempts(probe: probe, quality: quality) {
+            do {
+                try await attempt(plan, tools, source, destination, cache, update)
+                return destination
+            } catch where !(error is CancellationError) {
+                failure = error
+            }
         }
-        return destination
+        throw failure ?? FFmpegError.failed("")
+    }
+
+    /// A copy of `source`, a file AVPlayer can play, with subtitle files added. Nothing is re-encoded.
+    static func adding(_ subtitles: [ExternalSubtitle], to source: URL, title: String, in directory: URL) async throws -> URL {
+        guard let tools = FFmpeg.locate() else { throw FFmpegError.notInstalled }
+        try checkSpace(for: source, in: directory)
+        let embedded = ConversionPlan.textSubtitles(in: try await tools.probe(source))
+        let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Camera files can hold sound that only fits in a QuickTime movie.
+        let type = ["mov", "qt"].contains(source.pathExtension.lowercased()) ? "mov" : "mp4"
+        let result = folder.appendingPathComponent("video").appendingPathExtension(type)
+        var args = ["-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-i", "file:" + source.path]
+        for subtitle in subtitles { args += ["-i", "file:" + subtitle.file.path] }
+        args += ["-dn", "-map", "0:V", "-map", "0:a?"]
+        for track in embedded { args += ["-map", "0:\(track.index)"] }
+        for input in subtitles.indices { args += ["-map", "\(input + 1):0"] }
+        args += ["-c", "copy", "-c:s", "mov_text", "-strict", "unofficial"]
+        let names = embedded.map { ($0.title, $0.language) } + subtitles.map { ($0.title, $0.language) }
+        for (output, name) in names.enumerated() {
+            if let title = name.0 { args += ["-metadata:s:s:\(output)", "title=" + title] }
+            if let language = name.1 { args += ["-metadata:s:s:\(output)", "language=" + language] }
+        }
+        args += ["-metadata", "title=" + title, "-f", type, "file:" + result.path]
+        do {
+            try await tools.run(args, in: folder)
+            guard await inspect(result).playableHere else { throw FFmpegError.failed("The subtitles couldn’t be added to this video.") }
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        return result
     }
 
     private static func attempt(_ plan: ConversionPlan, _ tools: FFmpeg, _ source: URL, _ destination: URL,

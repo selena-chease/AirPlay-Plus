@@ -16,6 +16,8 @@ struct CoreRegressionTests {
     static func main() async throws {
         let stage = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let group = CommandLine.arguments[2]
+        // Groups run side by side, so none may share files with another, or with the installed app.
+        ConversionCache.shared = ConversionCache(directory: stage.appendingPathComponent("shared/Prepared"))
         if group == "core" {
             try testPlanning()
             try testCache(stage)
@@ -26,6 +28,8 @@ struct CoreRegressionTests {
             case "workflow": try await testWorkflow(tools, stage)
             case "player": try await testPlayer(tools, stage)
             case "instant": try await testInstant(tools, stage)
+            case "subtitles-prepared": try await testSubtitles(tools, stage, mode: .standard)
+            case "subtitles-instant": try await testSubtitles(tools, stage, mode: .instant)
             default: expect(false, "unknown test group \(group)")
             }
         } else {
@@ -55,10 +59,13 @@ struct CoreRegressionTests {
         expect(copy.videoIndex == 1, "cover art must not be chosen as the video")
         expect(copy.video == .copyHEVC, "4K HDR HEVC must be copied")
         expect(copy.audio.map(\.action) == [.surroundEAC3, .copy, .stereoAAC], "audio actions")
-        expect(copy.subtitles == [5], "only text subtitles can go in an MP4")
+        expect(copy.subtitles.map(\.index) == [5], "only text subtitles can go in an MP4")
         expect(copy.duration == 120.5, "duration")
         let encode = try plan(movie, forceEncode: true)
-        expect(encode.video == .encodeHEVC10 && encode.subtitles.isEmpty, "fallback keeps 10-bit colour")
+        expect(encode.video == .encodeHEVC10 && encode.subtitles.map(\.index) == [5], "fallback keeps 10-bit colour and subtitles")
+        let attempts = try ConversionPlan.attempts(probe: JSONDecoder().decode(MediaProbe.self, from: Data(movie.utf8)), quality: .best)
+        expect(attempts.map(\.video) == [.copyHEVC, .copyHEVC, .encodeHEVC10, .encodeHEVC10]
+               && attempts.map(\.subtitles.count) == [1, 0, 1, 0], "damaged subtitles don't keep a video from playing")
 
         let tagged = try plan("""
         {"streams":[
@@ -70,8 +77,9 @@ struct CoreRegressionTests {
         let stream = tagged.streamArguments(source: URL(fileURLWithPath: "/a/b.mpg"))
         expect(stream.contains("v:0,agroup:audio a:0,agroup:audio,default:yes,language:eng a:1,agroup:audio,default:no"),
                "every audio track is a rendition, and odd language tags are dropped")
-        expect(stream.contains("-force_key_frames") && !stream.contains("mov_text") && !stream.contains("0:3"),
-               "a stream is cut at keyframes and has no subtitles")
+        expect(stream.contains("-force_key_frames") && !stream.contains("mov_text"), "a stream is cut at keyframes")
+        expect(stream.suffix(9) == ["-map", "0:3", "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt", "text_0.vtt"],
+               "a stream's subtitles are written next to it")
         expect(tagged.streamTrackPlaylists == ["track_0.m3u8", "track_1.m3u8", "track_2.m3u8"], "stream playlists")
         expect(!tagged.arguments(source: URL(fileURLWithPath: "/a/b.mpg"), destination: URL(fileURLWithPath: "/c.mp4"))
             .contains("-force_key_frames"), "a prepared copy doesn't force keyframes")
@@ -127,6 +135,20 @@ struct CoreRegressionTests {
         expect(StreamServer.byteRange("Range: bytes=10-", length: 10) == nil, "byte range past the end")
         let playlist = String(decoding: StreamServer.startingAtBeginning(Data("#EXTM3U\n#EXT-X-VERSION:7\n".utf8)), as: UTF8.self)
         expect(playlist == "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0\n#EXT-X-VERSION:7\n", "streams start at the beginning")
+        let cues = WebVTT.cues(in: "WEBVTT\n\n00:01.500 --> 00:03.000\nA\nB\n\n1\n01:00:00.000 --> 01:00:01.000 align:start\nC\n\n00:09.000 --> 0")
+        expect(cues.map(\.start) == [1.5, 3600] && cues.map(\.end) == [3, 3601], "cue times, and an unfinished cue is left out")
+        expect(WebVTT.segment(cues, from: 2, to: 4).hasSuffix("\n\n00:01.500 --> 00:03.000\nA\nB\n"), "a cue is in every piece it touches")
+        expect(!WebVTT.segment(cues, from: 3, to: 9).contains("-->"), "a piece without cues")
+        let hungarian = "Őszintén tűnődött, hogy jól van-e. Hűha, óriási árvíztűrő tükörfúrógép!"
+        for encoding in [String.Encoding.utf8, .windowsCP1250, .isoLatin2, .utf16] {
+            expect(ExternalSubtitle.decode(hungarian.data(using: encoding)!) == hungarian, "subtitle encoding \(encoding)")
+        }
+        func language(_ name: String) -> String? { ExternalSubtitle.language(of: URL(fileURLWithPath: "/a/\(name)")) }
+        expect(language("Movie.hu.srt") == "hun" && language("Movie.ENG.srt") == "eng", "language from the file name")
+        expect(language("hu.srt") == nil && language("Movie.2019.srt") == nil && language("You.and.srt") == nil, "no language in the file name")
+        let master = StreamSubtitles.adding([.init(title: "A \"B\"\n", language: "hun", file: stageless), .init(title: "A 'B'", language: "a,b", file: stageless)], to: nil)
+        expect(master.contains(#"NAME="A 'B'",LANGUAGE="hun""#) && master.contains(#"NAME="A 'B' (2)",DEFAULT"#)
+               && master.contains(#"BANDWIDTH=8000000,SUBTITLES="subtitles""#), "subtitles in the main playlist")
         expect(VideoTypes.isVideo(URL(fileURLWithPath: "/a/B.MKV")) && !VideoTypes.isVideo(URL(fileURLWithPath: "/a/b.txt")), "extensions")
     }
 
@@ -330,10 +352,7 @@ struct CoreRegressionTests {
         quiet.stop()
 
         // The player starts long before the conversion is done, and behaves as usual afterwards.
-        let defaults = UserDefaults.standard
-        let savedMode = defaults.string(forKey: Pref.mode)
-        defer { defaults.set(savedMode, forKey: Pref.mode) }
-        defaults.set(ConversionMode.instant.rawValue, forKey: Pref.mode)
+        use(.instant)
         let model = PlayerModel()
         let saved = (model.volume, model.isMuted, model.loops)
         defer { (model.volume, model.isMuted, model.loops) = saved }
@@ -365,6 +384,129 @@ struct CoreRegressionTests {
         model.close()
         expect(model.phase == .empty, "close")
         try await wait("closing deletes the stream") { playing() == before }
+    }
+
+    /// Chooses the mode for this process only, leaving saved settings alone.
+    static func use(_ mode: ConversionMode) {
+        UserDefaults.standard.setVolatileDomain([Pref.mode: mode.rawValue], forName: UserDefaults.argumentDomain)
+    }
+
+    static let stageless = URL(fileURLWithPath: "/dev/null")
+
+    /// Records the subtitles a player really shows.
+    final class Captions: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+        private(set) var shown: [(time: Double, text: String)] = []
+        private let output = AVPlayerItemLegibleOutput()
+        init(_ item: AVPlayerItem) {
+            super.init()
+            output.setDelegate(self, queue: .main)
+            item.add(output)
+        }
+        func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],
+                           nativeSampleBuffers: [Any], forItemTime time: CMTime) {
+            shown += strings.map { (time.seconds, $0.string) }
+        }
+        func shows(_ text: String, at time: Double) -> Bool { shown.contains { $0.text.contains(text) && abs($0.time - time) < 0.6 } }
+    }
+
+    /// Embedded and external subtitles, in a prepared copy, an instant stream, a silent stream and a file that plays as is.
+    @MainActor
+    static func testSubtitles(_ tools: FFmpeg, _ stage: URL, mode: ConversionMode) async throws {
+        func write(_ name: String, _ text: String, _ encoding: String.Encoding = .utf8) throws -> URL {
+            let url = stage.appendingPathComponent(name)
+            try text.data(using: encoding)!.write(to: url)
+            return url
+        }
+        func srt(_ word: String) -> String {
+            (0..<10).map { "\($0 + 1)\n00:00:\(String(format: "%02d", $0 * 6 + 2)),000 --> 00:00:\(String(format: "%02d", $0 * 6 + 5)),000\n\(word) \($0)\n" }
+                .joined(separator: "\n")
+        }
+        let first = try write("one.srt", srt("Első")), second = try write("two.srt", srt("Second"))
+        let external = try write("Film.hu.srt", srt("Külső őrült tűzoltó"), .windowsCP1250)
+        let another = try write("Other.srt", srt("Another"))
+        let broken = try write("broken.srt", "this isn't a subtitle file")
+        let picture = ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=60"]
+        let sound = ["-f", "lavfi", "-i", "sine=duration=60"]
+        let tracks = ["-c:s:0", "srt", "-c:s:1", "ass", "-metadata:s:s:0", "language=hun", "-metadata:s:s:0", "title=Teljes",
+                      "-metadata:s:s:1", "language=eng"]
+        let xvid = stage.appendingPathComponent("xvid.mkv"), h264 = stage.appendingPathComponent("h264.mkv")
+        let silent = stage.appendingPathComponent("silent.mkv"), direct = stage.appendingPathComponent("direct.mp4")
+        let texts = ["-i", first.path, "-i", second.path]
+        try generate(tools, picture + sound + texts + ["-map", "0", "-map", "1", "-map", "2", "-map", "3",
+                     "-c:v", "mpeg4", "-q:v", "5", "-c:a", "libmp3lame"] + tracks, xvid)
+        try generate(tools, picture + sound + texts + ["-map", "0", "-map", "1", "-map", "2", "-map", "3",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"] + tracks, h264)
+        try generate(tools, picture + ["-c:v", "mpeg4", "-q:v", "5"], silent)
+        try generate(tools, picture + sound + ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"], direct)
+
+        let model = PlayerModel()
+        let saved = (model.volume, model.isMuted, model.loops)
+        defer { (model.volume, model.isMuted, model.loops) = saved }
+        model.isMuted = true
+        model.loops = false
+        let streams = ConversionCache.shared.streamsDirectory
+        func folders() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: streams.path)) ?? []) }
+        let before = folders()
+
+        // A silent stream has no main playlist until it gets subtitles.
+        if mode == .instant {
+            let stream = try await InstantStream.start(silent, quality: .best) { expect(false, "stream failed: \($0)") }
+            let plain = stream.url
+            stream.add(try await ExternalSubtitle.load(external, into: stage))
+            expect(stream.url != plain, "a silent stream with subtitles has a main playlist")
+            let group = try await AVURLAsset(url: stream.url).loadMediaSelectionGroup(for: .legible)
+            expect(group?.options.count == 1, "a silent stream's subtitles are selectable")
+            stream.stop()
+            try await wait("the silent stream is deleted") { folders() == before }
+        }
+
+        use(mode)
+        for (source, embedded) in [(xvid, 2), (h264, 2), (direct, 0)] {
+            let name = "\(source.lastPathComponent) \(mode.rawValue)"
+            model.open([source])
+            try await wait("\(name): playback starts", seconds: 30) { model.phase == .ready && model.time > 0.3 }
+            // Skips stay inside the converted part.
+            try await wait("\(name): enough is converted", seconds: 30) { (model.convertedTime ?? 60) > 30 }
+            expect(model.subtitleOptions.count == embedded, "\(name): embedded tracks, got \(model.subtitleOptions)")
+            if embedded > 0 {
+                expect(model.subtitleOptions[0].title.contains("Teljes") && !model.subtitleOptions[1].title.contains("–"),
+                       "\(name): titles are kept, got \(model.subtitleOptions)")
+                for (option, word) in zip(model.subtitleOptions, ["Első", "Second"]) {
+                    let captions = Captions(model.player.currentItem!)
+                    model.selectSubtitle(option.id)
+                    expect(model.selectedSubtitle == option.id, "\(name): \(word) is selected")
+                    model.seek(to: 6)
+                    try await wait("\(name): \(word) is shown") { captions.shows("\(word) 1", at: 8) }
+                }
+            }
+
+            // A broken file changes nothing.
+            let item = model.player.currentItem
+            model.addSubtitles([broken])
+            try await wait("\(name): a broken file is reported") { model.subtitleError != nil && !model.isAddingSubtitles }
+            expect(model.player.currentItem === item && model.phase == .ready, "\(name): playback goes on after an error")
+
+            for (count, (file, word)) in [(external, "Külső őrült tűzoltó"), (another, "Another")].enumerated() {
+                model.seek(to: 12)
+                try await wait("\(name): seek") { abs(model.player.currentTime().seconds - 12) < 1 }
+                let item = model.player.currentItem
+                model.addSubtitles([file])
+                try await wait("\(name): \(word) is added") { !model.isAddingSubtitles }
+                expect(model.subtitleError == nil && model.player.currentItem !== item, "\(name): \(model.subtitleError ?? "same item")")
+                expect(model.subtitleOptions.count == embedded + count + 1, "\(name): one more track, got \(model.subtitleOptions)")
+                expect(model.selectedSubtitle == model.subtitleOptions.last?.id, "\(name): the new track is selected")
+                expect(model.time > 11 && model.time < 17, "\(name): the position is kept, at \(model.time)")
+                expect(abs(model.duration - 60) < 1, "\(name): the length is kept")
+                let captions = Captions(model.player.currentItem!)
+                model.seek(to: 24)
+                try await wait("\(name): \(word) is shown") { captions.shows("\(word) 4", at: 26) }
+                try await wait("\(name): still playing") { model.isPlaying }
+            }
+            expect(model.subtitleOptions.contains { $0.title.contains("Film.hu") }, "\(name): named after the file, got \(model.subtitleOptions)")
+            print("  ok  \(name): \(model.subtitleOptions.map(\.title))")
+            model.close()
+            try await wait("\(name): temporary files are deleted") { folders().subtracting(before).isEmpty }
+        }
     }
 
     @MainActor

@@ -278,8 +278,9 @@ footer a:hover{color:var(--text)}
             <tr><td>AAC, AC-3, E-AC-3, ALAC</td><td>Copy</td><td>All matching audio tracks are preserved untouched across languages.</td></tr>
             <tr><td>DTS, TrueHD, FLAC, Opus, MP3 (≤2 channels)</td><td>Stereo AAC</td><td>Transcoded to 256 kbps AAC so every AirPlay receiver plays it cleanly.</td></tr>
             <tr><td>DTS, TrueHD, FLAC, Opus (&gt;2 channels)</td><td>5.1 E-AC-3</td><td>Transcoded to 640 kbps 6-channel Dolby Digital Plus (<code>eac3</code>).</td></tr>
-            <tr><td>SRT, ASS, SSA, WebVTT, <code>mov_text</code></td><td>Keep as <code>mov_text</code></td><td>All text subtitle tracks are converted to MP4 timed text and selectable in the gear menu.</td></tr>
-            <tr><td>PGS, VobSub (image subtitles) &amp; external <code>.srt</code></td><td>Not supported</td><td>Image-based subtitle streams and sidecar files are skipped during preparation.</td></tr>
+            <tr><td>SRT, ASS, SSA, WebVTT, <code>mov_text</code></td><td>Keep as <code>mov_text</code> or WebVTT</td><td>All text subtitle tracks are kept in both conversion modes and selectable in the gear menu.</td></tr>
+            <tr><td>External <code>.srt</code>, <code>.vtt</code>, <code>.ass</code>, <code>.ssa</code></td><td>Add as a track</td><td>Choose Add Subtitle File… in the gear menu while a video is open. AirPlay devices show them too.</td></tr>
+            <tr><td>PGS, VobSub (image subtitles)</td><td>Not supported</td><td>Image-based subtitle streams are skipped during preparation.</td></tr>
           </tbody>
         </table>
       </div>
@@ -378,7 +379,7 @@ open AirPlayPlus.app</code></pre>
       <details><summary>Does AirPlayPlus re-encode my H.264 or HEVC MKVs?</summary><p>No. When the video stream is already H.264 (<code>yuv420p</code>) or HEVC (8-bit or 10-bit), AirPlayPlus copies the video track bit-for-bit into an MP4 container with zero picture quality loss.</p></details>
       <details><summary>Why does playback wait for preparation to finish?</summary><p>AirPlay receivers require a seekable, complete MP4 with proper atom placement and metadata. Once prepared, the file is cached so subsequent plays start instantaneously.</p></details>
       <details><summary>Where are prepared files and settings stored?</summary><p>Prepared copies are stored in <code>~/Library/Caches/AirPlayPlus/Prepared</code> and automatically trimmed to your limit in Settings (20 GB by default). Preferences are stored in standard macOS <code>UserDefaults</code>.</p></details>
-      <details><summary>Are external .srt or PGS/VobSub subtitles supported?</summary><p>Not currently. Embedded text subtitles (SRT, ASS, SSA, WebVTT, mov_text) are preserved, while image-based subtitles (PGS, VobSub) and separate sidecar <code>.srt</code> files are not supported.</p></details>
+      <details><summary>Are external .srt or PGS/VobSub subtitles supported?</summary><p>External <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> and <code>.ssa</code> files are: choose Add Subtitle File… in the gear menu while a video is open. Embedded text subtitles are kept as well. Image-based subtitles (PGS, VobSub) are not supported.</p></details>
     </div>
   </div>
 </section>
