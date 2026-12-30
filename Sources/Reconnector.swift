@@ -16,7 +16,7 @@ final class Reconnector {
         let lost = ContinuousClock.now
         task = Task { [schedule, patience] in
             /// Returns early when the connection is back.
-            func connected(by seconds: Double) async -> Bool {
+            @MainActor func connected(by seconds: Double) async -> Bool {
                 while !Task.isCancelled, !isConnected(), ContinuousClock.now - lost < .seconds(seconds) {
                     try? await Task.sleep(for: .milliseconds(50))
                 }

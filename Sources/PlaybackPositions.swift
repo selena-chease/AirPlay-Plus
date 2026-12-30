@@ -13,7 +13,7 @@ struct PlaybackPositions {
     var file: URL
 
     /// Tests point this at a folder of their own.
-    static var shared = PlaybackPositions(file: FileManager.default
+    @MainActor static var shared = PlaybackPositions(file: FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AirPlayPlus/positions.json"))
 

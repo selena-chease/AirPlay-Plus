@@ -3,7 +3,8 @@ import Foundation
 
 @main
 struct CoreRegressionTests {
-    static var checks = 0
+    /// The checks of a group run one after another.
+    nonisolated(unsafe) static var checks = 0
 
     static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String, line: Int = #line) rethrows {
         checks += 1
@@ -628,8 +629,8 @@ struct CoreRegressionTests {
 
     static let stageless = URL(fileURLWithPath: "/dev/null")
 
-    /// Records the subtitles a player really shows.
-    final class Captions: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+    /// Records the subtitles a player really shows, on the main queue only.
+    final class Captions: NSObject, AVPlayerItemLegibleOutputPushDelegate, @unchecked Sendable {
         private(set) var shown: [(time: Double, text: String)] = []
         private let output = AVPlayerItemLegibleOutput()
         init(_ item: AVPlayerItem) {

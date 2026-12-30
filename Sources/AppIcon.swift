@@ -8,7 +8,7 @@ enum AppIcon: String, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 
     /// Shows the icon in the Dock and stores it on the app bundle, so it stays after quitting.
-    func apply() {
+    @MainActor func apply() {
         guard let image = image(px: 1024) else { return }
         NSApp.applicationIconImage = image
         // Classic is the bundled icon, so removing the custom one restores it.

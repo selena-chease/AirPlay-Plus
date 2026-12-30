@@ -5,8 +5,8 @@ import Foundation
 struct ConversionCache {
     var directory: URL
 
-    /// Tests point this at a folder of their own.
-    static var shared = ConversionCache(directory: FileManager.default
+    /// Tests point this at a folder of their own, once, before anything reads it.
+    nonisolated(unsafe) static var shared = ConversionCache(directory: FileManager.default
         .urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AirPlayPlus/Prepared", isDirectory: true))
 

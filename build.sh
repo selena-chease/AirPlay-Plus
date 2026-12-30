@@ -22,8 +22,8 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 swiftc \
     -O \
     -parse-as-library \
-    -swift-version 5 \
-    -target "$(uname -m)-apple-macosx14.0" \
+    -swift-version 6 \
+    -target "$(uname -m)-apple-macosx15.0" \
     -framework SwiftUI \
     -framework AppKit \
     -framework UniformTypeIdentifiers \
@@ -34,7 +34,7 @@ swiftc \
     -o "${MACOS_DIR}/${EXECUTABLE}"
 
 # 2. Generate AppIcon.icns from the original generated artwork
-swiftc -parse-as-library -swift-version 5 \
+swiftc -parse-as-library -swift-version 6 \
     "${SCRIPT_DIR}/Sources/AppIcon.swift" "${SCRIPT_DIR}/Scripts/make_icon.swift" \
     -o "${STAGE_DIR}/make_icon"
 "${STAGE_DIR}/make_icon" "${ICONSET_DIR}"

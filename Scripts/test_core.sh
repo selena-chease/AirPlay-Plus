@@ -8,8 +8,8 @@ for source in "$ROOT"/Sources/*.swift; do
     [[ "$(basename "$source")" == "AirPlayPlusApp.swift" ]] && continue
     sources+=("$source")
 done
-swiftc -Onone -parse-as-library -swift-version 5 \
-    -target "$(uname -m)-apple-macosx14.0" \
+swiftc -Onone -parse-as-library -swift-version 6 \
+    -target "$(uname -m)-apple-macosx15.0" \
     "${sources[@]}" "$ROOT/Tests/CoreRegressionTests.swift" \
     -o "$STAGE/core-regressions"
 

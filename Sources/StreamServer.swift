@@ -82,7 +82,7 @@ final class StreamServer: @unchecked Sendable {
         }
     }
 
-    private func respond(to head: String, on connection: NWConnection, then next: @escaping () -> Void) {
+    private func respond(to head: String, on connection: NWConnection, then next: @escaping @Sendable () -> Void) {
         let lines = head.components(separatedBy: "\r\n")
         let request = lines[0].split(separator: " ")
         var status = "404 Not Found", headers: [String] = [], body = Data()

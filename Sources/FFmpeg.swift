@@ -35,13 +35,13 @@ struct FFmpeg {
     }
 
     func probe(_ url: URL) async throws -> MediaProbe {
-        var output = Data()
+        let output = Output()
         do {
             try await Self.run(ffprobe, [
                 "-v", "error", "-protocol_whitelist", "file",
                 "-show_streams", "-show_format", "-of", "json", "file:" + url.path,
-            ]) { output.append($0) }
-            return try JSONDecoder().decode(MediaProbe.self, from: output)
+            ]) { output.data.append($0) }
+            return try JSONDecoder().decode(MediaProbe.self, from: output.data)
         } catch where !(error is CancellationError) {
             throw FFmpegError.failed("This file is damaged or isn’t really a video.")
         }
@@ -49,13 +49,13 @@ struct FFmpeg {
 
     /// Reports progress as 0...1, or nil when the source doesn't declare its duration.
     func convert(_ source: URL, to destination: URL, plan: ConversionPlan,
-                 progress: @escaping (Double?) -> Void) async throws {
-        var pending = ""
+                 progress: @escaping @Sendable (Double?) -> Void) async throws {
+        let pending = Output()
         try await Self.run(ffmpeg, plan.arguments(source: source, destination: destination)) { chunk in
-            pending += String(decoding: chunk, as: UTF8.self)
-            var lines = pending.components(separatedBy: "\n")
-            pending = lines.removeLast()
-            for line in lines {
+            pending.data.append(chunk)
+            var lines = pending.data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            pending.data = Data(lines.removeLast())
+            for line in lines.map({ String(decoding: $0, as: UTF8.self) }) {
                 if let fraction = Self.progress(fromLine: line, duration: plan.duration) { progress(fraction) }
             }
         }
@@ -104,11 +104,16 @@ struct FFmpeg {
         func terminateAll() { lock.withLock { processes.filter(\.isRunning).forEach { $0.terminate() } } }
     }
 
+    /// What a process wrote. Filled on one queue, and read by others only once that is done.
+    private final class Output: @unchecked Sendable {
+        var data = Data()
+    }
+
     /// Called on quit so a conversion never outlives the app.
     static func terminateAll() { Handle.running.terminateAll() }
 
     private static func run(_ tool: URL, _ arguments: [String], in directory: URL? = nil,
-                            onOutput: @escaping (Data) -> Void) async throws {
+                            onOutput: @escaping @Sendable (Data) -> Void) async throws {
         let handle = Handle()
         let result: Result<Void, Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
@@ -138,12 +143,12 @@ struct FFmpeg {
         defer { handle.finished() }
 
         // Drain stderr separately: a full pipe would stall the process.
-        var errors = Data()
+        let errors = Output()
         let drained = DispatchGroup()
         DispatchQueue.global(qos: .utility).async(group: drained) {
             while case let data = stderr.fileHandleForReading.availableData, !data.isEmpty {
-                errors.append(data)
-                if errors.count > 65_536 { errors = errors.suffix(16_384) }
+                errors.data.append(data)
+                if errors.data.count > 65_536 { errors.data = errors.data.suffix(16_384) }
             }
         }
         while case let data = stdout.fileHandleForReading.availableData, !data.isEmpty { onOutput(data) }
@@ -151,7 +156,7 @@ struct FFmpeg {
         drained.wait()
 
         guard process.terminationStatus == 0 else {
-            let message = String(decoding: errors, as: UTF8.self)
+            let message = String(decoding: errors.data, as: UTF8.self)
                 .split(separator: "\n").suffix(3).joined(separator: "\n")
             throw FFmpegError.failed(message)
         }

@@ -7,8 +7,8 @@
 <p align="center">A native video player for macOS that sends almost any video file to an Apple TV or AirPlay display in high quality.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-14%2B-1f1f24" alt="macOS 14 or later">
-  <img src="https://img.shields.io/badge/Swift-5-f05138" alt="Written in Swift">
+  <img src="https://img.shields.io/badge/macOS-15%2B-1f1f24" alt="macOS 15 or later">
+  <img src="https://img.shields.io/badge/Swift-6-f05138" alt="Written in Swift">
   <a href="https://buymeacoffee.com/waikiki.com"><img src="https://img.shields.io/badge/Support-Buy%20Me%20a%20Coffee-ffdd00" alt="Support this project on Buy Me a Coffee"></a>
 </p>
 
@@ -54,7 +54,7 @@ AirPlay accepts only a few video formats. AirPlay Plus checks every file you ope
 
 ## Requirements
 
-- macOS 14 or later
+- macOS 15 or later
 - [FFmpeg](https://ffmpeg.org) for anything other than AirPlay-ready MP4 and MOV files (`brew install ffmpeg`)
 - Xcode Command Line Tools, only to build from source (`xcode-select --install`)
 
