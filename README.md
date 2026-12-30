@@ -145,6 +145,10 @@ Found a problem or have an idea? [Open an issue](https://github.com/selena-cheas
 | [Finder Plus](https://selena-chease.github.io/Finder-Plus/) | A file manager with tabs, panes and disk cleanup |
 | [Clipboard Plus](https://selena-chease.github.io/Clipboard-Plus/) | A clipboard history with search, boards and sync |
 
+## License
+
+Development and testing are free; personal and commercial use needs a purchased license. See [LICENSE.md](LICENSE.md).
+
 ---
 
 AirPlay Plus is an independent project, not affiliated with or endorsed by Apple.
