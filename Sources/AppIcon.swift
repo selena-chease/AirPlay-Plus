@@ -9,11 +9,24 @@ enum AppIcon: String, CaseIterable, Identifiable {
 
     /// Shows the icon in the Dock and stores it on the app bundle, so it stays after quitting.
     @MainActor func apply() {
-        guard let image = image(px: 1024) else { return }
+        let image = completeImage()
         NSApp.applicationIconImage = image
         // Classic is the bundled icon, so removing the custom one restores it.
         // This fails harmlessly where the bundle isn't writable; the Dock icon still changes.
         NSWorkspace.shared.setIcon(self == .classic ? nil : image, forFile: Bundle.main.bundlePath)
+    }
+
+    /// Every size macOS stores for a file's icon. It reports a fault for each one it has to make up itself.
+    func completeImage() -> NSImage {
+        let image = NSImage(size: NSSize(width: 512, height: 512))
+        for size in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                guard let rep = bitmap(px: size * scale) else { continue }
+                rep.size = NSSize(width: size, height: size)
+                image.addRepresentation(rep)
+            }
+        }
+        return image
     }
 
     func image(px: Int) -> NSImage? {

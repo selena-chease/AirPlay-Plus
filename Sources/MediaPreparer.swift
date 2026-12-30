@@ -83,11 +83,10 @@ enum MediaPreparer {
     /// A repackaged copy is about as large as the original.
     static func checkSpace(for source: URL, in directory: URL) throws {
         let needed = Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        let free = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
-        if let free, free < needed {
-            throw FFmpegError.failed("There isn’t enough free disk space to prepare this video.")
-        }
+        let volume = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // The first one includes what macOS can clear, but is 0 on some drives.
+        let free = [volume?.volumeAvailableCapacityForImportantUsage, volume?.volumeAvailableCapacity.map(Int64.init)].compactMap { $0 }.max()
+        if let free, free < needed { throw FFmpegError.noSpace }
     }
 
     /// Returns a playable MP4, reusing an earlier copy when there is one.
@@ -102,7 +101,7 @@ enum MediaPreparer {
             do {
                 try await attempt(plan, tools, source, destination, cache, update)
                 return destination
-            } catch where !(error is CancellationError) {
+            } catch where FFmpegError.isWorthRetrying(error) {
                 failure = error
             }
         }

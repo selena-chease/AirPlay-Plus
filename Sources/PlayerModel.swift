@@ -2,6 +2,16 @@ import AppKit
 import AVFoundation
 import Combine
 
+/// What changes several times a second. Kept apart from the rest of the player's state, so that only the
+/// views showing it are redrawn, and not the whole window and the menu bar.
+@MainActor
+final class PlaybackClock: ObservableObject {
+    @Published fileprivate(set) var time: Double = 0
+    @Published fileprivate(set) var duration: Double = 0
+    /// How far an instant stream has been converted. Nil once the whole video can be played.
+    @Published fileprivate(set) var convertedTime: Double?
+}
+
 @MainActor
 final class PlayerModel: ObservableObject {
     enum Phase: Equatable {
@@ -20,14 +30,25 @@ final class PlayerModel: ObservableObject {
     static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
     let player = AVPlayer()
+    let clock = PlaybackClock()
+    private(set) var time: Double {
+        get { clock.time }
+        set { if clock.time != newValue { clock.time = newValue } }
+    }
+    private(set) var duration: Double {
+        get { clock.duration }
+        set { if clock.duration != newValue { clock.duration = newValue } }
+    }
+    private(set) var convertedTime: Double? {
+        get { clock.convertedTime }
+        set { if clock.convertedTime != newValue { clock.convertedTime = newValue } }
+    }
 
     @Published private(set) var phase: Phase = .empty
     @Published private(set) var playlist: [URL] = []
     @Published private(set) var index = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isAirPlaying = false
-    @Published private(set) var time: Double = 0
-    @Published private(set) var duration: Double = 0
     @Published private(set) var audioOptions: [TrackOption] = []
     @Published private(set) var subtitleOptions: [TrackOption] = []
     @Published private(set) var selectedAudio: Int?
@@ -40,8 +61,6 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var isAddingSubtitles = false
     /// Why the last subtitle files couldn't be added.
     @Published var subtitleError: String?
-    /// How far an instant stream has been converted. Nil once the whole video can be played.
-    @Published private(set) var convertedTime: Double?
     /// Where an instant stream will continue once that part has been converted.
     @Published private(set) var resumeTime: Double?
     /// The attempt to get a lost AirPlay connection back: 0 while waiting for the first one. Nil when connected.
@@ -166,7 +185,7 @@ final class PlayerModel: ObservableObject {
     func next() { if hasNext { load(index + 1) } }
 
     func previous() {
-        if time > 3 || !hasPrevious { seek(to: 0) } else { load(index - 1) }
+        if (phase == .ready && time > 3) || !hasPrevious { seek(to: 0) } else { load(index - 1) }
     }
 
     func retry() { load(index) }
@@ -183,6 +202,9 @@ final class PlayerModel: ObservableObject {
     func playOriginal() {
         guard let current, canPlayOriginal else { return }
         loadTask?.cancel()
+        // An instant stream that broke would otherwise go on limiting how far the original can be played.
+        unloadItem()
+        phase = .preparing(copying: nil, progress: nil)
         loadTask = Task { await start(current, airPlayReady: false) }
     }
 
@@ -194,7 +216,10 @@ final class PlayerModel: ObservableObject {
         let source = playlist[newIndex]
         phase = .preparing(copying: nil, progress: nil)
         loadTask = Task {
-            guard FileManager.default.isReadableFile(atPath: source.path) else {
+            // A sleeping or disconnected drive can take seconds to answer.
+            let isReadable = await Task.detached { FileManager.default.isReadableFile(atPath: source.path) }.value
+            guard !Task.isCancelled else { return }
+            guard isReadable else {
                 phase = .failed(message: "“\(source.lastPathComponent)” can’t be read. It may have been moved, or its drive disconnected.",
                                 needsFFmpeg: false)
                 return
@@ -230,13 +255,27 @@ final class PlayerModel: ObservableObject {
     private func startStream(_ source: URL, quality: ConversionQuality) async throws {
         let stream = try await InstantStream.start(source, quality: quality) { [weak self] error in
             Task { @MainActor in
-                guard let self, self.current == source, self.convertedTime != nil else { return }
-                self.phase = .failed(message: error.localizedDescription, needsFFmpeg: false)
+                guard let self, self.current == source else { return }
+                if case .preparing = self.phase {
+                    // The player hasn't opened the stream yet.
+                    self.loadTask?.cancel()
+                } else if self.convertedTime == nil {
+                    return
+                }
+                self.fail(error.localizedDescription)
             }
         }
         guard !Task.isCancelled else { return stream.stop() }
         self.stream = stream
         await start(stream.url, airPlayReady: true, streamLength: stream.duration ?? 0)
+    }
+
+    /// Shows an error in place of the video, which must not play on behind it.
+    private func fail(_ message: String) {
+        itemSubscriptions.removeAll()
+        stopReconnecting()
+        player.pause()
+        phase = .failed(message: message, needsFFmpeg: false)
     }
 
     private func unloadItem() {
@@ -305,7 +344,7 @@ final class PlayerModel: ObservableObject {
             guard let self, let item else { return }
             if status == .failed {
                 if self.connectionFailed() { return }
-                self.phase = .failed(message: item.error?.localizedDescription ?? "This video couldn’t be played.", needsFFmpeg: false)
+                self.fail(item.error?.localizedDescription ?? "This video couldn’t be played.")
             } else if status == .readyToPlay {
                 self.refreshSelection()
             }
@@ -374,7 +413,10 @@ final class PlayerModel: ObservableObject {
         isSeeking = true
         player.pause()
         player.replaceCurrentItem(with: item)
-        while item.status == .unknown, player.currentItem === item, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+        // Goes on even if this task is cancelled: while the item is in the player, skips rely on this to finish.
+        while item.status == .unknown, player.currentItem === item {
+            await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value
+        }
         guard player.currentItem === item, item.status == .readyToPlay else { return }
         // Skips made in the meantime are waiting in `pendingSeek`.
         var target: Double? = position
@@ -431,7 +473,7 @@ final class PlayerModel: ObservableObject {
     // MARK: AirPlay connection
 
     private func playingChanged(_ playing: Bool) {
-        isPlaying = playing
+        if isPlaying != playing { isPlaying = playing }
         pausedAt = playing ? nil : Date()
         if playing { pausedByUser = false } else { savePosition() }
         updateSleepAssertion()
@@ -491,7 +533,7 @@ final class PlayerModel: ObservableObject {
             self.reconnectAttempt = nil
             self.updateSleepAssertion()
             if let item = self.player.currentItem, item.status == .failed {
-                self.phase = .failed(message: item.error?.localizedDescription ?? "The AirPlay connection was lost.", needsFFmpeg: false)
+                self.fail(item.error?.localizedDescription ?? "The AirPlay connection was lost.")
                 return
             }
             self.time = position

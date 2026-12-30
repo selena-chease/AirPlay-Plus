@@ -15,6 +15,9 @@ final class StreamServer: @unchecked Sendable {
     private static let types = ["m3u8": "application/vnd.apple.mpegurl", "mp4": "video/mp4", "m4s": "video/iso.segment",
                                 "vtt": "text/vtt; charset=utf-8"]
 
+    /// Open connections, used on the server's queue only.
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+
     /// Supplies files that aren't on disk, by name.
     private let generated: @Sendable (String) -> Data?
 
@@ -42,6 +45,7 @@ final class StreamServer: @unchecked Sendable {
             }
             listener.newConnectionHandler = { [weak self] connection in
                 guard let self else { return connection.cancel() }
+                self.keep(connection)
                 connection.start(queue: self.queue)
                 self.read(connection, Data())
             }
@@ -56,7 +60,23 @@ final class StreamServer: @unchecked Sendable {
         return address("127.0.0.1")
     }
 
-    func stop() { listener.cancel() }
+    /// Also ends the connections players keep open for their next request.
+    func stop() {
+        listener.cancel()
+        queue.async { [self] in connections.values.forEach { $0.cancel() } }
+    }
+
+    private func keep(_ connection: NWConnection) {
+        let id = ObjectIdentifier(connection)
+        connections[id] = connection
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            switch state {
+            case .failed: connection?.cancel()
+            case .cancelled: self?.connections[id] = nil
+            default: break
+            }
+        }
+    }
 
     private static func reaches(_ url: URL) async -> Bool {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)

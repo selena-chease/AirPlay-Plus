@@ -35,7 +35,7 @@ final class InstantStream: @unchecked Sendable {
         for plan in try ConversionPlan.attempts(probe: probe, quality: quality) {
             do {
                 return try await begin(plan, tools, source, cache, onFailure)
-            } catch where !(error is CancellationError) {
+            } catch where FFmpegError.isWorthRetrying(error) {
                 failure = error
             }
         }
@@ -64,8 +64,14 @@ final class InstantStream: @unchecked Sendable {
 
     private static func begin(_ plan: ConversionPlan, _ tools: FFmpeg, _ source: URL, _ cache: ConversionCache,
                               _ onFailure: @escaping @Sendable (Error) -> Void) async throws -> InstantStream {
-        if plan.copiesVideo { try MediaPreparer.checkSpace(for: source, in: cache.directory.deletingLastPathComponent()) }
+        // Free space can only be read for a folder that exists.
         let directory = try cache.newStreamDirectory()
+        if plan.copiesVideo {
+            do { try MediaPreparer.checkSpace(for: source, in: directory) } catch {
+                try? FileManager.default.removeItem(at: directory)
+                throw error
+            }
+        }
         let outcome = Outcome()
         let conversion = Task {
             do {

@@ -2,15 +2,24 @@ import Foundation
 
 enum FFmpegError: LocalizedError {
     case notInstalled
+    case noSpace
     case failed(String)
 
     var errorDescription: String? {
         switch self {
         case .notInstalled:
             return "This video needs FFmpeg to be prepared for AirPlay, and FFmpeg isn’t installed."
+        case .noSpace:
+            return "There isn’t enough free disk space to prepare this video."
         case .failed(let detail):
             return detail.isEmpty ? "FFmpeg couldn’t process this file." : detail
         }
+    }
+
+    /// Whether converting the video in another way could still work.
+    static func isWorthRetrying(_ error: Error) -> Bool {
+        if case FFmpegError.noSpace = error { return false }
+        return !(error is CancellationError)
     }
 }
 
@@ -81,8 +90,7 @@ struct FFmpeg {
         func launch() throws {
             lock.lock(); defer { lock.unlock() }
             if cancelled { throw CancellationError() }
-            try process.run()
-            Self.running.insert(process)
+            try Self.running.launch(process)
         }
 
         func cancel() {
@@ -99,9 +107,22 @@ struct FFmpeg {
     private final class RunningProcesses: @unchecked Sendable {
         private let lock = NSLock()
         private var processes: Set<Process> = []
-        func insert(_ process: Process) { lock.withLock { _ = processes.insert(process) } }
+        private var isQuitting = false
+        func launch(_ process: Process) throws {
+            try lock.withLock {
+                // A terminated conversion looks like a failed one, and its next attempt must not outlive the app.
+                if isQuitting { throw CancellationError() }
+                try process.run()
+                processes.insert(process)
+            }
+        }
         func remove(_ process: Process) { lock.withLock { _ = processes.remove(process) } }
-        func terminateAll() { lock.withLock { processes.filter(\.isRunning).forEach { $0.terminate() } } }
+        func terminateAll() {
+            lock.withLock {
+                isQuitting = true
+                processes.filter(\.isRunning).forEach { $0.terminate() }
+            }
+        }
     }
 
     /// What a process wrote. Filled on one queue, and read by others only once that is done.
@@ -109,7 +130,7 @@ struct FFmpeg {
         var data = Data()
     }
 
-    /// Called on quit so a conversion never outlives the app.
+    /// Called on quit so a conversion never outlives the app. Nothing can be started afterwards.
     static func terminateAll() { Handle.running.terminateAll() }
 
     private static func run(_ tool: URL, _ arguments: [String], in directory: URL? = nil,
@@ -158,7 +179,7 @@ struct FFmpeg {
         guard process.terminationStatus == 0 else {
             let message = String(decoding: errors.data, as: UTF8.self)
                 .split(separator: "\n").suffix(3).joined(separator: "\n")
-            throw FFmpegError.failed(message)
+            throw message.contains("No space left on device") ? FFmpegError.noSpace : FFmpegError.failed(message)
         }
     }
 }

@@ -4,6 +4,7 @@ struct PlayerView: View {
     @EnvironmentObject var model: PlayerModel
     @State private var controlsVisible = true
     @State private var overControls = false
+    @State private var pointerInside = false
     @State private var hideTask: Task<Void, Never>?
 
     /// Controls stay up whenever there's no moving picture to cover.
@@ -39,14 +40,23 @@ struct PlayerView: View {
                 .allowsHitTesting(false)
             }
             ControlBar()
-                .onHover { overControls = $0 }
+                .onHover { over in
+                    overControls = over
+                    // The pointer may have left the window as well, and then nothing else would hide them.
+                    if !over { revealControls() }
+                }
                 .padding(16)
                 .opacity(showsControls ? 1 : 0)
                 .allowsHitTesting(showsControls)
         }
         .animation(.easeInOut(duration: 0.2), value: showsControls)
         .onContinuousHover { phase in
-            if case .active = phase { revealControls() }
+            if case .active = phase {
+                pointerInside = true
+                revealControls()
+            } else {
+                pointerInside = false
+            }
         }
         .onChange(of: model.isPlaying) { revealControls() }
         .onAppear(perform: revealControls)
@@ -60,7 +70,7 @@ struct PlayerView: View {
             try? await Task.sleep(for: .seconds(2.5))
             guard !Task.isCancelled, !overControls else { return }
             controlsVisible = false
-            if model.isPlaying, !model.isAirPlaying { NSCursor.setHiddenUntilMouseMoves(true) }
+            if pointerInside, model.isPlaying, !model.isAirPlaying { NSCursor.setHiddenUntilMouseMoves(true) }
         }
     }
 }
@@ -85,27 +95,7 @@ private struct ControlBar: View {
                     Text("Adding subtitles…").font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if let resume = model.resumeTime {
-                HStack(spacing: 10) {
-                    Text("Continues at \(timeLabel(resume)) once that part is converted (\(timeLabel(model.convertedTime ?? 0)) so far).")
-                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    Button("Start Over") { model.startOver() }.controlSize(.small)
-                }
-            } else if let converted = model.convertedTime {
-                Text("Still converting. You can skip ahead to \(timeLabel(max(converted - 2, 0))).")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 10) {
-                Text(timeLabel(model.time))
-                Slider(value: Binding(get: { min(model.time, max(model.duration, 0.1)) }, set: { model.scrub(to: $0) }),
-                       in: 0...max(model.duration, 0.1)) { editing in
-                    if !editing { model.endScrubbing() }
-                }
-                .accessibilityLabel("Position")
-                .accessibilityValue(timeLabel(model.time))
-                Text(timeLabel(model.duration))
-            }
-            .font(.callout.monospacedDigit())
+            PositionBar(clock: model.clock)
             HStack(spacing: 14) {
                 HStack(spacing: 8) {
                     button(model.isMuted || model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
@@ -149,6 +139,38 @@ private struct ControlBar: View {
     private func button(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(label).accessibilityLabel(label)
+    }
+}
+
+/// The only part of the controls that follows the clock.
+private struct PositionBar: View {
+    @EnvironmentObject var model: PlayerModel
+    @ObservedObject var clock: PlaybackClock
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let resume = model.resumeTime {
+                HStack(spacing: 10) {
+                    Text("Continues at \(timeLabel(resume)) once that part is converted (\(timeLabel(clock.convertedTime ?? 0)) so far).")
+                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Button("Start Over") { model.startOver() }.controlSize(.small)
+                }
+            } else if let converted = clock.convertedTime {
+                Text("Still converting. You can skip ahead to \(timeLabel(max(converted - 2, 0))).")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                Text(timeLabel(clock.time))
+                Slider(value: Binding(get: { min(clock.time, max(clock.duration, 0.1)) }, set: { model.scrub(to: $0) }),
+                       in: 0...max(clock.duration, 0.1)) { editing in
+                    if !editing { model.endScrubbing() }
+                }
+                .accessibilityLabel("Position")
+                .accessibilityValue(timeLabel(clock.time))
+                Text(timeLabel(clock.duration))
+            }
+            .font(.callout.monospacedDigit())
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 
 @main
@@ -34,6 +35,7 @@ struct CoreRegressionTests {
             case "player": try await testPlayer(tools, stage)
             case "resume": try await testResume(tools, stage)
             case "reconnect": try await testReconnect(tools, stage)
+            case "failures": try await testFailures(tools, stage)
             case "instant": try await testInstant(tools, stage)
             case "subtitles-prepared": try await testSubtitles(tools, stage, mode: .standard)
             case "subtitles-instant": try await testSubtitles(tools, stage, mode: .instant)
@@ -283,6 +285,11 @@ struct CoreRegressionTests {
         expect(model.playlist.count == 1, "non-video files are ignored")
         try await wait("playback starts") { model.phase == .ready && model.time > 0.3 }
         expect(abs(model.duration - 3) < 0.4, "duration")
+        var redraws = 0, ticks = 0
+        let watching = [model.objectWillChange.sink { redraws += 1 }, model.clock.objectWillChange.sink { ticks += 1 }]
+        try await wait("the clock runs") { ticks >= 4 }
+        watching.forEach { $0.cancel() }
+        expect(redraws == 0, "playing on must not redraw the whole window, got \(redraws)")
         model.togglePlay()
         try await wait("pause") { !model.isPlaying }
         model.speed = 2
@@ -511,6 +518,104 @@ struct CoreRegressionTests {
         model.close()
         try await Task.sleep(for: .milliseconds(700))
         expect(model.reconnectAttempt == nil && model.phase == .empty, "closing isn't a loss")
+    }
+
+    /// Conversions and connections that break, a full disk, and quitting.
+    @MainActor
+    static func testFailures(_ tools: FFmpeg, _ stage: URL) async throws {
+        let movie = stage.appendingPathComponent("movie.mov"), good = stage.appendingPathComponent("good.mp4")
+        try generate(tools, ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=300", "-f", "lavfi", "-i", "sine=duration=300",
+                             "-c:v", "mpeg4", "-q:v", "5", "-c:a", "aac"], movie)
+        try generate(tools, ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=60", "-f", "lavfi", "-i", "sine=duration=60",
+                             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"], good)
+        let model = PlayerModel()
+        let saved = (model.volume, model.isMuted, model.loops)
+        defer { (model.volume, model.isMuted, model.loops) = saved }
+        model.isMuted = true
+        model.loops = false
+
+        // An instant stream whose conversion breaks while it plays.
+        use(.instant)
+        model.open([movie])
+        try await wait("plays while converting", seconds: 30) { model.phase == .ready && model.time > 0.3 && model.convertedTime.map { $0 > 10 } ?? true }
+        if model.convertedTime == nil {
+            print("  note: this Mac converted the sample before the failure could be tested")
+        } else {
+            let kill = Process()
+            kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+            kill.arguments = ["-KILL", "-P", "\(ProcessInfo.processInfo.processIdentifier)", "ffmpeg"]
+            try kill.run()
+            kill.waitUntilExit()
+            try await wait("a broken conversion is reported") { if case .failed = model.phase { true } else { false } }
+            try await wait("nothing plays behind the error") { model.player.rate == 0 && !model.isPlaying }
+            expect(model.canPlayOriginal, "the original can be played instead")
+            model.playOriginal()
+            try await wait("the original opens") { model.phase == .ready && model.player.currentItem?.status == .readyToPlay }
+            expect(model.convertedTime == nil, "the original isn't limited by the broken stream")
+            model.seek(to: 250)
+            try await wait("the whole original can be reached") { model.player.currentTime().seconds > 249 }
+        }
+        model.close()
+
+        // "Play on This Mac" while a broken item is being opened again.
+        use(.standard)
+        model.lossDelay = 0.05
+        model.reconnector.schedule = [0.3, 5, 10]
+        model.open([good])
+        try await wait("plays") { model.phase == .ready && model.time > 0.3 }
+        model.seek(to: 20)
+        try await wait("seek") { model.player.currentTime().seconds > 20.2 }
+        model.airPlayChanged(true)
+        model.airPlayChanged(false)
+        try await wait("the loss is noticed") { model.reconnectAttempt == 0 }
+        let file = stage.appendingPathComponent("broken.mp4")
+        try Data(repeating: 7, count: 5000).write(to: file)
+        let item = AVPlayerItem(url: file)
+        model.player.replaceCurrentItem(with: item)
+        for _ in 0..<200 where item.status != .failed { try await Task.sleep(for: .milliseconds(5)) }
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.copyItem(at: good, to: file)
+        for _ in 0..<600 where model.player.currentItem === item { try await Task.sleep(for: .milliseconds(5)) }
+        expect(model.player.currentItem !== item, "the video is opened again")
+        model.playOnThisMac()
+        try await wait("continues at the same position") { model.isPlaying && model.player.currentTime().seconds > 20 }
+        model.seek(to: 40)
+        try await wait("skipping still works") { model.player.currentTime().seconds > 40 && model.time > 40 }
+        model.close()
+
+        // Too little space is an error, not a reason to re-encode. The file claims 32 TB without using them.
+        let cache = ConversionCache(directory: stage.appendingPathComponent("space/Prepared"))
+        let huge = stage.appendingPathComponent("huge.mkv")
+        try generate(tools, ["-i", good.path, "-c", "copy"], huge)
+        let handle = try FileHandle(forWritingTo: huge)
+        try handle.truncate(atOffset: 1 << 45)
+        try handle.close()
+        func isNoSpace(_ error: Error) -> Bool { if case FFmpegError.noSpace = error { true } else { false } }
+        do {
+            _ = try await InstantStream.start(huge, quality: .best, cache: cache) { _ in }.stop()
+            expect(false, "an instant stream needs space")
+        } catch { expect(isNoSpace(error), "no space for a stream, got \(error)") }
+        do {
+            _ = try await MediaPreparer.convert(huge, quality: .best, cache: cache) { _, _ in }
+            expect(false, "a prepared copy needs space")
+        } catch { expect(isNoSpace(error), "no space for a copy, got \(error)") }
+
+        // Connections kept open by a player end with the stream.
+        let stream = try await InstantStream.start(movie, quality: .best, cache: cache) { _ in }
+        let session = URLSession(configuration: .ephemeral)
+        let status = (try await session.data(from: stream.url).1 as? HTTPURLResponse)?.statusCode
+        expect(status == 200, "a stream is served")
+        stream.stop()
+        try await Task.sleep(for: .milliseconds(200))
+        let late = try? await session.data(from: stream.url)
+        expect(late == nil, "a stopped stream answers nobody")
+
+        // Last, because nothing can be started afterwards.
+        FFmpeg.terminateAll()
+        do {
+            _ = try await tools.probe(good)
+            expect(false, "nothing starts while the app quits")
+        } catch { expect(error is CancellationError, "quitting isn't a failure, got \(error)") }
     }
 
     /// Plays a video that is still being converted, through the app's own server.

@@ -105,6 +105,8 @@ final class StreamSubtitles: @unchecked Sendable {
     private let directory: URL
     private let lock = NSLock()
     private var tracks: [Track]
+    /// Players ask for one piece at a time, and reading a whole film's subtitles for each is slow.
+    private var parsed: [URL: (size: Int, cues: [WebVTT.Cue])] = [:]
 
     init(directory: URL, tracks: [Track]) { (self.directory, self.tracks) = (directory, tracks) }
 
@@ -126,9 +128,17 @@ final class StreamSubtitles: @unchecked Sendable {
         let lengths = Self.lengths(picture)
         guard lengths.indices.contains(piece) else { return nil }
         let start = lengths[..<piece].reduce(0, +)
+        return Data(WebVTT.segment(cues(in: tracks[index].file), from: start, to: start + lengths[piece]).utf8)
+    }
+
+    /// The file only ever grows, so the same size means the same cues.
+    private func cues(in file: URL) -> [WebVTT.Cue] {
         // FFmpeg creates the file with the first cue, so there may be none yet.
-        let cues = WebVTT.cues(in: (try? String(contentsOf: tracks[index].file, encoding: .utf8)) ?? "")
-        return Data(WebVTT.segment(cues, from: start, to: start + lengths[piece]).utf8)
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        if let known = lock.withLock({ parsed[file] }), known.size == data.count { return known.cues }
+        let cues = WebVTT.cues(in: String(decoding: data, as: UTF8.self))
+        lock.withLock { parsed[file] = (data.count, cues) }
+        return cues
     }
 
     private func read(_ name: String) -> String? {

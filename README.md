@@ -120,7 +120,7 @@ Run all tests, or one group:
 
 ```sh
 ./Scripts/test_core.sh
-./Scripts/test_core.sh formats   # core, formats, workflow, player, resume, reconnect, instant, subtitles-prepared, subtitles-instant
+./Scripts/test_core.sh formats   # core, formats, workflow, player, resume, reconnect, failures, instant, subtitles-prepared, subtitles-instant
 ```
 
 The source files are described under [Architecture](GUIDE.md#architecture).
@@ -128,6 +128,7 @@ The source files are described under [Architecture](GUIDE.md#architecture).
 ## Documentation
 
 - [Guide](GUIDE.md): formats, conversion modes, cache, settings, AirPlay reconnection and architecture
+- [Changelog](CHANGELOG.md): what changed in each version
 
 ## Pricing and support
 

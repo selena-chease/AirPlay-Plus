@@ -52,9 +52,9 @@ In **Settings → Conversion → Quality when re-encoding**:
 - **Best** *(default)*: `-q:v 70` on Apple Silicon; `8` bits-per-pixel bitrate (minimum 3 Mbps) on Intel
 - **Balanced (smaller files)**: `-q:v 55` on Apple Silicon; `4` bits-per-pixel bitrate (minimum 3 Mbps) on Intel
 
-All re-encodes apply `bwdif=deint=interlaced` (deinterlacing only interlaced frames) and `scale=trunc(iw/2)*2:trunc(ih/2)*2` for encoder compatibility, and write the source filename as `-metadata title=...` so AirPlay receivers display the movie title instead of a cache hash. If a damaged or unusual stream fails to repackage with `-c:v copy`, AirPlay Plus automatically retries with `forceEncode: true`.
+All re-encodes apply `bwdif=deint=interlaced` (deinterlacing only interlaced frames) and `scale=trunc(iw/2)*2:trunc(ih/2)*2` for encoder compatibility, and write the source filename as `-metadata title=...` so AirPlay receivers display the movie title instead of a cache hash. If a damaged or unusual stream fails to repackage with `-c:v copy`, AirPlay Plus automatically retries with `forceEncode: true`. Too little disk space is reported instead of being retried: a repackaged copy needs about as much free space as the original.
 
-If your Mac can decode the original file locally while FFmpeg is missing or while preparation is running, you can click **Play Original on This Mac** at any time.
+If your Mac can decode the original file locally while FFmpeg is missing or while preparation is running, you can click **Play Original on This Mac** at any time. The same button is offered when a conversion fails.
 
 ## Cache and storage
 
@@ -117,9 +117,11 @@ While a video is open, choose **Add Subtitle File…** in the gear menu or the *
 | File | Responsibility |
 | --- | --- |
 | `Sources/AirPlayPlusApp.swift` | App entry point, hidden-titlebar window scene, `AppDelegate` lifecycle & `.partial` cleanup |
-| `Sources/PlayerModel.swift` | `AVPlayer` state machine, playlist, track selection, AirPlay detection and reconnection, sleep assertion |
+| `Sources/PlayerModel.swift` | `AVPlayer` state machine, playlist, playback clock, track selection, AirPlay detection and reconnection, sleep assertion |
 | `Sources/MediaPreparer.swift` | `AVURLAsset` compatibility inspection, disk space check, `FFmpeg` orchestration & fallback |
 | `Sources/Subtitles.swift` | Reads external subtitle files, and turns WebVTT into the subtitle tracks of an instant stream |
+| `Sources/InstantStream.swift` | Converts a video into a stream that plays while it grows, and deletes it afterwards |
+| `Sources/StreamServer.swift` | Local HTTP server for instant streams |
 | `Sources/ConversionPlan.swift` | `ffprobe` JSON decoding and per-stream copy vs. VideoToolbox/audio/subtitle argument builder |
 | `Sources/ConversionCache.swift` | SHA-256 cache addressing, `.partial` management, and LRU eviction |
 | `Sources/FFmpeg.swift` | Binary discovery, async `Process` wrapper, progress parsing, and termination on quit |
