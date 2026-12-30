@@ -7,7 +7,7 @@ struct AirPlayPlusApp: App {
     @StateObject private var model = PlayerModel.shared
 
     var body: some Scene {
-        Window("AirPlayPlus", id: "main") {
+        Window("AirPlay Plus", id: "main") {
             RootView()
                 .environmentObject(model)
                 .frame(minWidth: 640, minHeight: 400)

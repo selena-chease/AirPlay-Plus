@@ -2,7 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_NAME="AirPlayPlus"
+APP_NAME="AirPlay Plus"
+EXECUTABLE="AirPlayPlus" # also the module name; must match Info.plist
 APP_BUNDLE="${SCRIPT_DIR}/${APP_NAME}.app"
 STAGE_DIR="$(mktemp -d)"
 STAGE_APP="${STAGE_DIR}/${APP_NAME}.app"
@@ -30,7 +31,7 @@ swiftc \
     -framework AVKit \
     -framework CryptoKit \
     "${SCRIPT_DIR}"/Sources/*.swift \
-    -o "${MACOS_DIR}/${APP_NAME}"
+    -o "${MACOS_DIR}/${EXECUTABLE}"
 
 # 2. Generate AppIcon.icns from the original generated artwork
 swiftc -parse-as-library -swift-version 5 \

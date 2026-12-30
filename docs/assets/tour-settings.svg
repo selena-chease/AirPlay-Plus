@@ -5,7 +5,7 @@
     <circle cx="34" cy="10" r="7" fill="#febc2e"/>
     <circle cx="58" cy="10" r="7" fill="#28c840"/>
   </g>
-  <text x="900" y="44" text-anchor="middle" fill="#f4f4f6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="600">AirPlayPlus Settings</text>
+  <text x="900" y="44" text-anchor="middle" fill="#f4f4f6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="600">AirPlay Plus Settings</text>
   <line x1="0" y1="74" x2="1800" y2="74" stroke="rgba(255,255,255,0.08)"/>
 
   <g transform="translate(250, 140)" font-family="-apple-system, BlinkMacSystemFont, sans-serif">

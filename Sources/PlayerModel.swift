@@ -76,7 +76,7 @@ final class PlayerModel: ObservableObject {
     var playingFile: URL? { (player.currentItem?.asset as? AVURLAsset)?.url }
     /// The file to keep on disk: adding more subtitle files starts from it again.
     var fileInUse: URL? { fileWithoutExternalSubtitles ?? playingFile }
-    var title: String { current?.deletingPathExtension().lastPathComponent ?? "AirPlayPlus" }
+    var title: String { current?.deletingPathExtension().lastPathComponent ?? "AirPlay Plus" }
     var hasNext: Bool { index + 1 < playlist.count }
     var hasPrevious: Bool { index > 0 }
     var skipSeconds: Double { Double(max(1, defaults.integer(forKey: Pref.skipSeconds))) }

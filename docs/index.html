@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AirPlayPlus: stream almost any video to Apple TV &amp; AirPlay</title>
+<title>AirPlay Plus: stream almost any video to Apple TV &amp; AirPlay</title>
 <meta name="description" content="A native macOS video player that sends MP4, MKV, AVI, WebM, MTS and more to an Apple TV or AirPlay display in high quality.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="AirPlayPlus: stream almost any video to Apple TV &amp; AirPlay">
+<meta property="og:title" content="AirPlay Plus: stream almost any video to Apple TV &amp; AirPlay">
 <meta property="og:description" content="Zero-loss remuxing, hardware VideoToolbox encoding, 5.1 surround audio, text subtitles and instant replay caching in one native SwiftUI app.">
 <meta property="og:url" content="https://selena-chease.github.io/AirPlay-Plus/">
 <meta property="og:image" content="https://selena-chease.github.io/AirPlay-Plus/assets/app-icon.png">
@@ -47,7 +47,9 @@ nav a:hover{color:var(--text)}
 nav .brand{display:flex;align-items:center;gap:10px;margin-right:auto;color:var(--text);font-weight:600;font-size:15px;white-space:nowrap}
 nav .get{color:var(--bg);background:var(--text);padding:6px 14px;border-radius:6px;font-weight:600}
 nav .get:hover{color:var(--bg);background:#d9d9e0}
-@media (max-width:720px){nav .hide{display:none}nav{gap:20px}}
+nav a{white-space:nowrap}
+@media (max-width:1000px){nav{gap:22px}}
+@media (max-width:840px){nav .hide{display:none}}
 
 .btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;background:var(--text);color:var(--bg);border:1px solid var(--text);transition:background .2s}
 .btn:hover{background:#d9d9e0}
@@ -123,6 +125,24 @@ section{scroll-margin-top:64px}
 .keys td:first-child{width:11em;white-space:nowrap}
 .keys td+td{color:var(--muted)}
 
+/* Pricing */
+.chapter.flush{padding-top:0;scroll-margin-top:120px}
+.plans{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:20px;margin-top:64px}
+.plan{display:flex;flex-direction:column;padding:clamp(26px,3vw,44px);border:1px solid var(--line);border-radius:16px;background:var(--raised)}
+.plan.best{border-color:var(--accent)}
+.price{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:18px 0 6px;font-size:clamp(52px,5.4vw,80px);font-weight:600;line-height:1;letter-spacing:-.045em}
+.price small{font-size:16px;font-weight:500;letter-spacing:0;color:var(--muted)}
+.plan>p{color:var(--muted);font-size:16px}
+.plan ul{list-style:none;margin:28px 0 32px;font-size:16px}
+.plan li{border-top:1px solid var(--line);color:var(--muted)}
+.plan li:not(.app){padding:12px 0}
+.app a{display:flex;align-items:center;gap:16px;padding:12px 0;text-decoration:none;color:var(--muted);font-size:15px;line-height:1.4}
+.app img{flex:none;width:44px;height:44px}
+.app b{display:block;color:var(--text);font-size:17px;font-weight:600}
+.app a:hover b{text-decoration:underline;text-underline-offset:3px}
+.plan .btn{margin-top:auto;justify-content:center}
+@media (max-width:900px){.plans{grid-template-columns:minmax(0,1fr)}}
+
 .install{background:var(--raised);border-block:1px solid var(--line)}
 .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(40px,6vw,96px);margin-top:64px}
 .ways h3{margin-bottom:12px}
@@ -159,12 +179,13 @@ footer a:hover{color:var(--text)}
 
 <header>
   <nav class="wrap" aria-label="Main">
-    <a class="brand" href="#top"><img src="assets/app-icon.png" alt="" width="26" height="26">AirPlayPlus</a>
+    <a class="brand" href="#top"><img src="assets/app-icon.png" alt="" width="26" height="26">AirPlay Plus</a>
     <a class="hide" href="#tour">Tour</a>
     <a class="hide" href="#formats">Formats</a>
     <a class="hide" href="#docs">Docs</a>
     <a class="hide" href="#keys">Shortcuts</a>
     <a class="hide" href="#faq">FAQ</a>
+    <a class="hide" href="#pricing">Pricing</a>
     <a href="https://github.com/selena-chease/AirPlay-Plus">GitHub</a>
     <a class="get" href="#install">Get it</a>
   </nav>
@@ -178,16 +199,16 @@ footer a:hover{color:var(--text)}
     <div class="intro">
       <h1>Any video file. Straight to AirPlay.</h1>
       <div>
-        <p class="big">AirPlayPlus is a native macOS video player that prepares MKV, AVI, WebM, MTS and more for Apple TV and AirPlay displays—copying video untouched whenever possible.</p>
+        <p class="big">AirPlay Plus is a native macOS video player that prepares MKV, AVI, WebM, MTS and more for Apple TV and AirPlay displays—copying video untouched whenever possible.</p>
         <div class="actions">
-          <a class="btn" href="#install">Get AirPlayPlus</a>
+          <a class="btn" href="#install">Get AirPlay Plus</a>
           <a class="btn ghost" href="#tour">How it works</a>
         </div>
         <p class="meta">macOS 14+ · SwiftUI · Hardware VideoToolbox</p>
       </div>
     </div>
     <div class="stage3d">
-      <img class="shot" src="assets/hero-player.svg" width="1920" height="1200" alt="AirPlayPlus player window with floating glass control bar, options menu and AirPlay route picker">
+      <img class="shot" src="assets/hero-player.svg" width="1920" height="1200" alt="AirPlay Plus player window with floating glass control bar, options menu and AirPlay route picker">
     </div>
     <p class="note">Native AVKit &amp; AVFoundation player with automatic FFmpeg preparation.</p>
   </div>
@@ -197,7 +218,7 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="head">
       <h2>Drop a file. Pick a screen. Watch.</h2>
-      <p class="big">AirPlay only accepts a narrow set of MP4/MOV streams. AirPlayPlus bridges the gap automatically on your Mac.</p>
+      <p class="big">AirPlay only accepts a narrow set of MP4/MOV streams. AirPlay Plus bridges the gap automatically on your Mac.</p>
     </div>
     <div class="tour">
       <div>
@@ -209,7 +230,7 @@ footer a:hover{color:var(--text)}
             <li>AirPlay-ready MP4/MOV files with H.264 or HEVC play immediately with zero preparation</li>
             <li>Open multiple files at once to build a playlist with <kbd>⌘←</kbd> / <kbd>⌘→</kbd> navigation</li>
           </ul>
-          <img class="shot" loading="lazy" src="assets/tour-drop.svg" width="1920" height="1200" alt="AirPlayPlus empty state ready for drag and drop">
+          <img class="shot" loading="lazy" src="assets/tour-drop.svg" width="1920" height="1200" alt="AirPlay Plus empty state ready for drag and drop">
         </article>
         <article class="step">
           <h3>Remux first, hardware-encode only when needed</h3>
@@ -219,7 +240,7 @@ footer a:hover{color:var(--text)}
             <li>VP9, AV1, Xvid, MPEG-2, WMV, ProRes or 10-bit H.264 uses macOS VideoToolbox hardware acceleration</li>
             <li>Automatically falls back to full encode if a damaged stream fails to copy, or play the original locally right away</li>
           </ul>
-          <img class="shot" loading="lazy" src="assets/tour-prepare.svg" width="1920" height="1200" alt="AirPlayPlus preparing a video with progress percentage and local playback fallback">
+          <img class="shot" loading="lazy" src="assets/tour-prepare.svg" width="1920" height="1200" alt="AirPlay Plus preparing a video with progress percentage and local playback fallback">
         </article>
         <article class="step">
           <h3>Built for AirPlay receivers</h3>
@@ -229,7 +250,7 @@ footer a:hover{color:var(--text)}
             <li>Writes clean title metadata so your TV shows the movie name instead of a cache hash</li>
             <li>Keeps all audio tracks and text subtitles, converting unsupported audio to 256 kbps AAC or 640 kbps 5.1 E-AC-3</li>
           </ul>
-          <img class="shot" loading="lazy" src="assets/tour-airplay.svg" width="1920" height="1200" alt="AirPlayPlus streaming over AirPlay with device picker open">
+          <img class="shot" loading="lazy" src="assets/tour-airplay.svg" width="1920" height="1200" alt="AirPlay Plus streaming over AirPlay with device picker open">
         </article>
         <article class="step">
           <h3>Instant replay with a smart cache</h3>
@@ -239,7 +260,7 @@ footer a:hover{color:var(--text)}
             <li>Configurable cache limit (5, 20, 50 or 100 GB) with least-recently-played eviction</li>
             <li>Cleans up interrupted <code>.partial</code> files automatically on launch</li>
           </ul>
-          <img class="shot" loading="lazy" src="assets/tour-settings.svg" width="1800" height="1200" alt="AirPlayPlus Settings showing Playback, Conversion and Prepared videos cache controls">
+          <img class="shot" loading="lazy" src="assets/tour-settings.svg" width="1800" height="1200" alt="AirPlay Plus Settings showing Playback, Conversion and Prepared videos cache controls">
         </article>
       </div>
       <div class="pin" aria-hidden="true"></div>
@@ -251,7 +272,7 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <div class="head">
       <h2>How every stream is handled.</h2>
-      <p class="big">AirPlayPlus inspects each track with AVFoundation and <code>ffprobe</code>, choosing the fastest lossless path available.</p>
+      <p class="big">AirPlay Plus inspects each track with AVFoundation and <code>ffprobe</code>, choosing the fastest lossless path available.</p>
     </div>
     <div data-tabs>
       <div class="seg" role="tablist" aria-label="Format handling details" hidden>
@@ -313,7 +334,7 @@ footer a:hover{color:var(--text)}
     </div>
     <div class="rows">
       <div><h3>Local-only processing</h3><p>No accounts, no analytics and no network calls. FFmpeg is invoked strictly with <code>-protocol_whitelist file,pipe</code> and <code>-nostdin</code> on local files.</p></div>
-      <div><h3>Non-sandboxed by design</h3><p>AirPlayPlus is ad-hoc signed with hardened runtime in <code>build.sh</code> and left unsandboxed so it can locate and run your Homebrew <code>ffmpeg</code> and <code>ffprobe</code> binaries.</p></div>
+      <div><h3>Non-sandboxed by design</h3><p>AirPlay Plus is ad-hoc signed with hardened runtime in <code>build.sh</code> and left unsandboxed so it can locate and run your Homebrew <code>ffmpeg</code> and <code>ffprobe</code> binaries.</p></div>
       <div><h3>Clean process lifecycle</h3><p>Active FFmpeg jobs cancel immediately if you close the video or quit the app, and any incomplete <code>.partial</code> cache files are swept on the next launch.</p></div>
       <div><h3>Play original fallback</h3><p>If your Mac can decode a file locally (e.g. while preparing or if FFmpeg isn’t installed), you can click <strong>Play Original on This Mac</strong> at any time.</p></div>
     </div>
@@ -339,16 +360,51 @@ footer a:hover{color:var(--text)}
   </div>
 </section>
 
+<section id="pricing" class="chapter flush">
+  <div class="wrap">
+    <div class="head">
+      <h2>Pay once. Keep it.</h2>
+      <p class="big">One price for the whole app, or all four of my Mac apps for the price of two.</p>
+    </div>
+    <div class="plans">
+      <div class="plan">
+        <h3>AirPlay Plus</h3>
+        <div class="price">$5 <small>USD, one time</small></div>
+        <p>The complete app.</p>
+        <ul>
+          <li>Every feature included</li>
+          <li>MP4, MKV, AVI, WebM, MTS and more</li>
+          <li>5.1 surround sound and text subtitles</li>
+          <li>No subscription</li>
+        </ul>
+        <a class="btn ghost" href="https://buymeacoffee.com/waikiki.com">Buy AirPlay Plus</a>
+      </div>
+      <div class="plan best">
+        <h3>The Plus bundle</h3>
+        <div class="price">$10 <small>USD, one time</small></div>
+        <p>All four apps. $20 if you buy them one by one.</p>
+        <ul>
+          <li class="app"><a href="https://selena-chease.github.io/Launchpad-Plus/"><img src="assets/apps/Launchpad-Plus.png" alt="" width="44" height="44" loading="lazy"><span><b>Launchpad Plus</b>A customizable replacement for Launchpad</span></a></li>
+          <li class="app"><a href="https://selena-chease.github.io/Finder-Plus/"><img src="assets/apps/Finder-Plus.png" alt="" width="44" height="44" loading="lazy"><span><b>Finder Plus</b>A file manager with tabs, panes and disk cleanup</span></a></li>
+          <li class="app"><a href="#top"><img src="assets/apps/AirPlay-Plus.png" alt="" width="44" height="44" loading="lazy"><span><b>AirPlay Plus</b>Streams almost any video to your Apple TV</span></a></li>
+          <li class="app"><a href="https://selena-chease.github.io/Clipboard-Plus/"><img src="assets/apps/Clipboard-Plus.png" alt="" width="44" height="44" loading="lazy"><span><b>Clipboard Plus</b>A clipboard history with search, boards and sync</span></a></li>
+        </ul>
+        <a class="btn" href="https://buymeacoffee.com/waikiki.com">Buy the bundle</a>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="install" class="chapter install">
   <div class="wrap">
     <div class="head">
-      <h2>Get AirPlayPlus.</h2>
+      <h2>Get AirPlay Plus.</h2>
       <p class="big">Build directly from source in seconds with Xcode Command Line Tools.</p>
     </div>
     <div class="ways">
       <div>
         <h3>1. Install FFmpeg (recommended)</h3>
-        <p>Required for anything other than AirPlay-ready MP4/MOV files. AirPlayPlus looks in <code>/opt/homebrew/bin</code>, <code>/usr/local/bin</code> and <code>PATH</code>.</p>
+        <p>Required for anything other than AirPlay-ready MP4/MOV files. AirPlay Plus looks in <code>/opt/homebrew/bin</code>, <code>/usr/local/bin</code> and <code>PATH</code>.</p>
         <div class="term">
           <div><span>Terminal</span><button type="button" data-copy="cmd-brew" aria-live="polite">Copy</button></div>
           <pre><code id="cmd-brew">brew install ffmpeg</code></pre>
@@ -356,14 +412,14 @@ footer a:hover{color:var(--text)}
         <p>Missing Command Line Tools? Run <code>xcode-select --install</code> first.</p>
       </div>
       <div>
-        <h3>2. Build &amp; launch AirPlayPlus</h3>
+        <h3>2. Build &amp; launch AirPlay Plus</h3>
         <p>Requires macOS 14+ and <code>swiftc</code>. No Xcode project needed.</p>
         <div class="term">
           <div><span>Terminal</span><button type="button" data-copy="cmd-build" aria-live="polite">Copy</button></div>
           <pre><code id="cmd-build">git clone https://github.com/selena-chease/AirPlay-Plus.git
 cd AirPlay-Plus
 ./build.sh
-open AirPlayPlus.app</code></pre>
+open "AirPlay Plus.app"</code></pre>
         </div>
         <p>Run regression tests anytime with <code>./Scripts/test_core.sh</code>.</p>
       </div>
@@ -376,7 +432,7 @@ open AirPlayPlus.app</code></pre>
     <h2>Questions.</h2>
     <div class="faq">
       <details><summary>Do I always need FFmpeg?</summary><p>No. MP4, MOV, M4V, 3GP and 3G2 files that already contain H.264 or HEVC video and Apple-supported audio play directly via AVFoundation without FFmpeg. For MKV, AVI, WebM, MTS, DTS/FLAC/Opus audio, or other codecs, install FFmpeg with <code>brew install ffmpeg</code>.</p></details>
-      <details><summary>Does AirPlayPlus re-encode my H.264 or HEVC MKVs?</summary><p>No. When the video stream is already H.264 (<code>yuv420p</code>) or HEVC (8-bit or 10-bit), AirPlayPlus copies the video track bit-for-bit into an MP4 container with zero picture quality loss.</p></details>
+      <details><summary>Does AirPlay Plus re-encode my H.264 or HEVC MKVs?</summary><p>No. When the video stream is already H.264 (<code>yuv420p</code>) or HEVC (8-bit or 10-bit), AirPlay Plus copies the video track bit-for-bit into an MP4 container with zero picture quality loss.</p></details>
       <details><summary>Why does playback wait for preparation to finish?</summary><p>AirPlay receivers require a seekable, complete MP4 with proper atom placement and metadata. Once prepared, the file is cached so subsequent plays start instantaneously.</p></details>
       <details><summary>Where are prepared files and settings stored?</summary><p>Prepared copies are stored in <code>~/Library/Caches/AirPlayPlus/Prepared</code> and automatically trimmed to your limit in Settings (20 GB by default). Preferences are stored in standard macOS <code>UserDefaults</code>.</p></details>
       <details><summary>Are external .srt or PGS/VobSub subtitles supported?</summary><p>External <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> and <code>.ssa</code> files are: choose Add Subtitle File… in the gear menu while a video is open. Embedded text subtitles are kept as well. Image-based subtitles (PGS, VobSub) are not supported.</p></details>
@@ -388,7 +444,7 @@ open AirPlayPlus.app</code></pre>
   <div class="wrap">
     <img src="assets/app-icon.png" alt="" width="96" height="96">
     <h2>Press play on the big screen.</h2>
-    <a class="btn" href="#install">Get AirPlayPlus</a>
+    <a class="btn" href="#install">Get AirPlay Plus</a>
   </div>
 </div>
 
@@ -396,7 +452,7 @@ open AirPlayPlus.app</code></pre>
 
 <footer>
   <div class="wrap">
-    <p>AirPlayPlus is an independent open-source project, not affiliated with or endorsed by Apple. Mac, macOS, Apple TV and AirPlay are trademarks of Apple Inc.</p>
+    <p>AirPlay Plus is an independent open-source project, not affiliated with or endorsed by Apple. Mac, macOS, Apple TV and AirPlay are trademarks of Apple Inc.</p>
     <ul>
       <li><a href="https://github.com/selena-chease/AirPlay-Plus">GitHub</a></li>
       <li><a href="https://github.com/selena-chease/AirPlay-Plus/blob/main/README.md">Documentation</a></li>

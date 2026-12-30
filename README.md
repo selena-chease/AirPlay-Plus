@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Screenshots/app-icon.png" width="128" height="128" alt="AirPlayPlus Icon">
+  <img src="Screenshots/app-icon.png" width="128" height="128" alt="AirPlay Plus Icon">
 </p>
 
-<h1 align="center">AirPlayPlus</h1>
+<h1 align="center">AirPlay Plus</h1>
 
 <p align="center">
   A native macOS video player built with SwiftUI &amp; AVKit that sends almost any video file to an Apple TV or AirPlay display in high quality.
@@ -26,7 +26,7 @@
 
 ## Overview
 
-Apple's AirPlay protocol only accepts a strict subset of MP4/MOV containers and codecs. **AirPlayPlus** inspects every file you drop or open, plays compatible files immediately, and automatically prepares incompatible containers or codecs using **FFmpeg** and macOS **VideoToolbox** hardware acceleration—copying video streams bit-for-bit whenever possible.
+Apple's AirPlay protocol only accepts a strict subset of MP4/MOV containers and codecs. **AirPlay Plus** inspects every file you drop or open, plays compatible files immediately, and automatically prepares incompatible containers or codecs using **FFmpeg** and macOS **VideoToolbox** hardware acceleration—copying video streams bit-for-bit whenever possible.
 
 - **Zero-loss remuxing** for H.264 and HEVC inside MKV, AVI, MTS, TS, and more
 - **Hardware VideoToolbox encoding** (H.264 up to 1080p, HEVC above, 10-bit Main10 HEVC for 10-bit sources)
@@ -40,22 +40,22 @@ Apple's AirPlay protocol only accepts a strict subset of MP4/MOV containers and 
 ### Player
 Playback controls with position, volume, skip, playback options, AirPlay and full screen.
 
-![AirPlayPlus Player](Screenshots/player.png)
+![AirPlay Plus Player](Screenshots/player.png)
 
 ### Open a Video
 Drop a video onto the window or choose **Open Video…**.
 
-![AirPlayPlus Empty Window](Screenshots/empty.png)
+![AirPlay Plus Empty Window](Screenshots/empty.png)
 
 ### Automatic Conversion
 Files that AirPlay devices can't play are converted first, with progress shown. In instant mode they start playing within seconds instead.
 
-![AirPlayPlus Converting a Video](Screenshots/converting.png)
+![AirPlay Plus Converting a Video](Screenshots/converting.png)
 
 ### Settings
 Choose autoplay, skip length, one of six app icons, whether to convert first or play right away, re-encoding quality and how much space prepared videos may use.
 
-![AirPlayPlus Settings](Screenshots/settings.png)
+![AirPlay Plus Settings](Screenshots/settings.png)
 
 ## Requirements
 
@@ -65,16 +65,16 @@ Choose autoplay, skip length, one of six app icons, whether to convert first or 
   ```sh
   brew install ffmpeg
   ```
-  AirPlayPlus automatically searches `/opt/homebrew/bin`, `/usr/local/bin`, and your `PATH`.
+  AirPlay Plus automatically searches `/opt/homebrew/bin`, `/usr/local/bin`, and your `PATH`.
 
 ## Build & Run
 
 ```sh
 ./build.sh
-open AirPlayPlus.app
+open "AirPlay Plus.app"
 ```
 
-`build.sh` compiles `Sources/*.swift` with `swiftc -O` (Swift 5 language mode, targeting macOS 14.0), generates `AppIcon.icns` from `Scripts/make_icon.swift`, bundles `Resources/Info.plist`, strips extended attributes, ad-hoc signs the app with hardened runtime in a clean staging directory, and copies `AirPlayPlus.app` into the project root.
+`build.sh` compiles `Sources/*.swift` with `swiftc -O` (Swift 5 language mode, targeting macOS 14.0), generates `AppIcon.icns` from `Scripts/make_icon.swift`, bundles `Resources/Info.plist`, strips extended attributes, ad-hoc signs the app with hardened runtime in a clean staging directory, and copies `AirPlay Plus.app` into the project root.
 
 The app is intentionally **not sandboxed** so it can locate and execute your Homebrew `ffmpeg` and `ffprobe` binaries.
 
@@ -89,7 +89,7 @@ Run the full regression suite or a specific test group:
 
 ## How Files Are Handled
 
-AirPlayPlus inspects each file using `AVURLAsset` (and `ffprobe` when needed) before deciding how to play it:
+AirPlay Plus inspects each file using `AVURLAsset` (and `ffprobe` when needed) before deciding how to play it:
 
 | Source | What happens |
 | --- | --- |
@@ -117,7 +117,7 @@ Choose in **Settings → Conversion → When a video needs converting**.
 
 In instant mode you can skip ahead as far as the video has been converted; the player shows how far that is. The converted video is deleted when you close it. A video that already has a prepared copy plays from that copy in either mode.
 
-Instant mode streams the video from a small server inside the app, on a random port and an unguessable address, which stops when the video is closed. Your AirPlay device fetches the stream from your Mac over the local network, so if the macOS firewall asks whether AirPlayPlus may accept incoming connections, allow it.
+Instant mode streams the video from a small server inside the app, on a random port and an unguessable address, which stops when the video is closed. Your AirPlay device fetches the stream from your Mac over the local network, so if the macOS firewall asks whether AirPlay Plus may accept incoming connections, allow it.
 
 Prepared copies are kept in `~/Library/Caches/AirPlayPlus/Prepared`; the least recently played are removed when they exceed the limit in Settings (20 GB by default).
 
@@ -128,7 +128,7 @@ In **Settings → Conversion → Quality when re-encoding**:
 - **Best** *(default)*: `-q:v 70` on Apple Silicon; `8` bits-per-pixel bitrate (minimum 3 Mbps) on Intel
 - **Balanced (smaller files)**: `-q:v 55` on Apple Silicon; `4` bits-per-pixel bitrate (minimum 3 Mbps) on Intel
 
-All re-encodes apply `bwdif=deint=interlaced` (deinterlacing only interlaced frames) and `scale=trunc(iw/2)*2:trunc(ih/2)*2` for encoder compatibility, and write the source filename as `-metadata title=...` so AirPlay receivers display the movie title instead of a cache hash. If a damaged or unusual stream fails to repackage with `-c:v copy`, AirPlayPlus automatically retries with `forceEncode: true`.
+All re-encodes apply `bwdif=deint=interlaced` (deinterlacing only interlaced frames) and `scale=trunc(iw/2)*2:trunc(ih/2)*2` for encoder compatibility, and write the source filename as `-metadata title=...` so AirPlay receivers display the movie title instead of a cache hash. If a damaged or unusual stream fails to repackage with `-c:v copy`, AirPlay Plus automatically retries with `forceEncode: true`.
 
 If your Mac can decode the original file locally while FFmpeg is missing or while preparation is running, you can click **Play Original on This Mac** at any time.
 
