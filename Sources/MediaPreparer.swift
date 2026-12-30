@@ -7,6 +7,20 @@ enum VideoTypes {
         "mpg", "mpeg", "mpe", "vob", "wmv", "asf", "flv", "f4v", "ogv", "ogm", "mxf", "dv", "rm", "rmvb",
     ]
     static func isVideo(_ url: URL) -> Bool { extensions.contains(url.pathExtension.lowercased()) }
+    /// The video that follows `url` in its folder, in the order Finder sorts names.
+    static func next(after url: URL) -> URL? {
+        let folder = url.deletingLastPathComponent()
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder,
+                                                                  includingPropertiesForKeys: [.isRegularFileKey],
+                                                                  options: .skipsHiddenFiles)) ?? []
+        return files.filter { file in
+            isVideo(file) && (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+                && url.lastPathComponent.localizedStandardCompare(file.lastPathComponent) == .orderedAscending
+        }
+        .min { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        // The listing resolves links in the path, which would make it look like another file.
+        .map { folder.appendingPathComponent($0.lastPathComponent) }
+    }
     static var contentTypes: [UTType] {
         [.movie] + extensions.sorted().compactMap { UTType(filenameExtension: $0) }
     }

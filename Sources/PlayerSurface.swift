@@ -30,10 +30,22 @@ struct PlayerSurface: NSViewRepresentable {
 /// The system AirPlay button and device list.
 struct RoutePicker: NSViewRepresentable {
     let player: AVPlayer
+    /// Called when the device list opens and closes.
+    let onChoosing: (Bool) -> Void
+
+    final class Coordinator: NSObject, AVRoutePickerViewDelegate {
+        var onChoosing: (Bool) -> Void
+        init(_ onChoosing: @escaping (Bool) -> Void) { self.onChoosing = onChoosing }
+        func routePickerViewWillBeginPresentingRoutes(_ view: AVRoutePickerView) { onChoosing(true) }
+        func routePickerViewDidEndPresentingRoutes(_ view: AVRoutePickerView) { onChoosing(false) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onChoosing) }
 
     func makeNSView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.player = player
+        view.delegate = context.coordinator
         view.isRoutePickerButtonBordered = false
         view.setRoutePickerButtonColor(.white, for: .normal)
         view.setRoutePickerButtonColor(.controlAccentColor, for: .active)

@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
+        PlayerModel.shared.savePosition()
         FFmpeg.terminateAll()
         ConversionCache.shared.removeStreams()
     }

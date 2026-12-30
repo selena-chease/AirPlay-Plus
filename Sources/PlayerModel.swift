@@ -42,6 +42,12 @@ final class PlayerModel: ObservableObject {
     @Published var subtitleError: String?
     /// How far an instant stream has been converted. Nil once the whole video can be played.
     @Published private(set) var convertedTime: Double?
+    /// Where an instant stream will continue once that part has been converted.
+    @Published private(set) var resumeTime: Double?
+    /// The attempt to get a lost AirPlay connection back: 0 while waiting for the first one. Nil when connected.
+    @Published private(set) var reconnectAttempt: Int?
+    /// The AirPlay connection was lost and didn't come back.
+    @Published private(set) var lostAirPlay = false
 
     @Published var volume: Float { didSet { player.volume = volume; defaults.set(volume, forKey: Pref.volume) } }
     @Published var isMuted: Bool { didSet { player.isMuted = isMuted; defaults.set(isMuted, forKey: Pref.muted) } }
@@ -70,6 +76,26 @@ final class PlayerModel: ObservableObject {
     private var subtitleDirectory: URL?
     /// The file that played before subtitle files were added to a copy of it.
     private var fileWithoutExternalSubtitles: URL?
+    /// Set once this video is where it should start, so that opening it doesn't overwrite its saved position.
+    private var tracksPosition = false
+    private var positionKey: String?
+    private var lastSavedTime: Double = 0
+    /// The next video starts even if videos don't start on their own.
+    private var continuesPlaying = false
+    private var playsWhenResumed = false
+    let reconnector = Reconnector()
+    /// How long AirPlay must be off before the connection counts as lost.
+    var lossDelay: Double = 1
+    private var reopenTask: Task<Void, Never>?
+    /// The device list is open, or was until a moment ago, so a change of device is the user's own.
+    private var isChoosingDevice = false
+    private var choosingTask: Task<Void, Never>?
+    private var lossTask: Task<Void, Never>?
+    /// AirPlay went off a moment ago, and it isn't clear yet whether the connection is lost.
+    private var maybeLost = false
+    private var pausedByUser = false
+    private var pausedAt: Date?
+    private var reconnectedAt: Date?
 
     var current: URL? { playlist.indices.contains(index) ? playlist[index] : nil }
     /// The file AVPlayer has open, which may be a prepared copy.
@@ -92,17 +118,18 @@ final class PlayerModel: ObservableObject {
         player.actionAtItemEnd = .pause
 
         player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] status in
-            self?.isPlaying = status != .paused
-            self?.updateSleepAssertion()
+            self?.playingChanged(status != .paused)
         }.store(in: &subscriptions)
         player.publisher(for: \.isExternalPlaybackActive).receive(on: DispatchQueue.main).sink { [weak self] active in
-            self?.isAirPlaying = active
-            self?.updateSleepAssertion()
+            self?.airPlayChanged(active)
         }.store(in: &subscriptions)
         _ = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] now in
             MainActor.assumeIsolated {
                 guard let self, !self.isScrubbing, !self.isSeeking, now.isNumeric else { return }
+                // A lost connection must not lose the position too.
+                guard self.reconnectAttempt == nil else { return }
                 self.time = now.seconds
+                if abs(self.time - self.lastSavedTime) >= 5 { self.savePosition() }
             }
         }
     }
@@ -146,6 +173,7 @@ final class PlayerModel: ObservableObject {
 
     func close() {
         loadTask?.cancel()
+        continuesPlaying = false
         unloadItem()
         playlist = []
         index = 0
@@ -212,6 +240,10 @@ final class PlayerModel: ObservableObject {
     }
 
     private func unloadItem() {
+        savePosition()
+        tracksPosition = false; positionKey = nil; lastSavedTime = 0; resumeTime = nil
+        stopReconnecting()
+        lostAirPlay = false; pausedByUser = false; reconnectedAt = nil
         itemSubscriptions.removeAll()
         subtitleTask?.cancel()
         // The task may still be writing there, so wait for it before deleting.
@@ -238,8 +270,8 @@ final class PlayerModel: ObservableObject {
     }
 
     /// `streamLength` is given for an instant stream, whose own length isn't known until it is complete.
-    /// `continuing` replaces the current item with one that has more subtitles, and shows the last of them.
-    private func start(_ url: URL, airPlayReady: Bool, streamLength: Double? = nil, continuing: Bool = false) async {
+    /// `continuing` replaces the current item without losing the position.
+    private func start(_ url: URL, airPlayReady: Bool, streamLength: Double? = nil, continuing: Continuation? = nil) async {
         let asset = AVURLAsset(url: url)
         var length = streamLength ?? 0
         if streamLength == nil { length = (try? await asset.load(.duration))?.seconds ?? 0 }
@@ -249,7 +281,7 @@ final class PlayerModel: ObservableObject {
         guard !Task.isCancelled else { return }
 
         let item = AVPlayerItem(asset: asset)
-        let audio = selectedAudio
+        let audio = selectedAudio, subtitle = selectedSubtitle
         itemSubscriptions.removeAll()
         item.audioTimePitchAlgorithm = .timeDomain
         duration = length.isFinite ? length : 0
@@ -258,17 +290,21 @@ final class PlayerModel: ObservableObject {
         legibleGroup = legible ?? nil
         audioOptions = Self.options(audibleGroup)
         subtitleOptions = subtitles
-        if streamLength != nil { followConversion(of: item, from: continuing ? convertedTime ?? length : 0) }
-        if continuing {
+        if streamLength != nil { followConversion(of: item, from: continuing == nil ? 0 : convertedTime ?? length) }
+        if let continuing {
             if let audio, let audibleGroup, audibleGroup.options.indices.contains(audio) {
                 item.select(audibleGroup.options[audio], in: audibleGroup)
             }
-            if let added = subtitles.last, let legibleGroup { item.select(legibleGroup.options[added.id], in: legibleGroup) }
+            let shown = continuing == .withNewSubtitles ? subtitles.last?.id : subtitle
+            if let legibleGroup, shown.map(legibleGroup.options.indices.contains) ?? true {
+                item.select(shown.map { legibleGroup.options[$0] }, in: legibleGroup)
+            }
         }
 
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item else { return }
             if status == .failed {
+                if self.connectionFailed() { return }
                 self.phase = .failed(message: item.error?.localizedDescription ?? "This video couldn’t be played.", needsFFmpeg: false)
             } else if status == .readyToPlay {
                 self.refreshSelection()
@@ -279,17 +315,61 @@ final class PlayerModel: ObservableObject {
         NotificationCenter.default.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refreshSelection() }.store(in: &itemSubscriptions)
 
-        if continuing { return await resume(with: item) }
-        player.replaceCurrentItem(with: item)
+        if continuing != nil { return await resume(with: item, at: pendingSeek ?? time, playing: player.rate != 0) }
+        let plays = defaults.bool(forKey: Pref.autoplay) || continuesPlaying
+        continuesPlaying = false
+        resumeTime = nil
+        // Looked up once, because the file may be on a slow or disconnected drive later.
+        positionKey = current.flatMap(PlaybackPositions.key)
+        var position = defaults.bool(forKey: Pref.rememberPosition) ? positionKey.flatMap { PlaybackPositions.shared[$0] } : nil
+        if let saved = position, !PlaybackPositions.isWorthKeeping(saved, of: duration) { position = nil }
         player.defaultRate = speed
-        phase = .ready
-        if defaults.bool(forKey: Pref.autoplay) { player.play() }
         if let current { NSDocumentController.shared.noteNewRecentDocumentURL(current) }
+        if let position, streamLength == nil {
+            time = position
+            phase = .ready
+            return await resume(with: item, at: position, playing: plays)
+        }
+        player.replaceCurrentItem(with: item)
+        phase = .ready
+        // An instant stream has to be converted that far first.
+        if let position {
+            resumeTime = position
+            playsWhenResumed = plays
+            return
+        }
+        tracksPosition = true
+        if plays { player.play() }
     }
 
-    /// Swaps the item without losing the position.
-    private func resume(with item: AVPlayerItem) async {
-        let position = pendingSeek ?? time, wasPlaying = player.rate != 0
+    private enum Continuation { case withNewSubtitles, reconnecting }
+
+    /// Remembers where this video is, or forgets it near the beginning and the end.
+    func savePosition() {
+        guard tracksPosition, let positionKey, defaults.bool(forKey: Pref.rememberPosition) else { return }
+        lastSavedTime = time
+        PlaybackPositions.shared.save(time, of: duration, for: positionKey)
+    }
+
+    /// Goes to the saved position of an instant stream as soon as it can be played.
+    private func resumeIfConverted() {
+        guard let target = resumeTime, convertedTime.map({ $0 - 2 >= target }) ?? true else { return }
+        resumeTime = nil
+        tracksPosition = true
+        seek(to: target)
+        if playsWhenResumed { player.play() }
+    }
+
+    /// Plays an instant stream from the beginning instead of waiting for the saved position.
+    func startOver() {
+        guard resumeTime != nil else { return }
+        resumeTime = nil
+        tracksPosition = true
+        player.play()
+    }
+
+    /// Swaps the item and continues at `position`.
+    private func resume(with item: AVPlayerItem, at position: Double, playing: Bool) async {
         pendingSeek = nil
         isSeeking = true
         player.pause()
@@ -305,8 +385,9 @@ final class PlayerModel: ObservableObject {
         }
         guard player.currentItem === item else { return }
         isSeeking = false
+        if resumeTime == nil { tracksPosition = true }
         refreshSelection()
-        if wasPlaying { player.play() }
+        if playing { player.play() }
     }
 
     private func followConversion(of item: AVPlayerItem, from converted: Double) {
@@ -315,6 +396,7 @@ final class PlayerModel: ObservableObject {
             guard let self, let item, self.convertedTime != nil,
                   let end = item.seekableTimeRanges.last?.timeRangeValue.end.seconds, end.isFinite else { return }
             self.convertedTime = end
+            self.resumeIfConverted()
             // Sources that don't declare a length grow as they are converted.
             if end > self.duration { self.duration = end }
         }.store(in: &itemSubscriptions)
@@ -323,15 +405,144 @@ final class PlayerModel: ObservableObject {
             guard let self, length.isNumeric, length.seconds > 0 else { return }
             self.duration = length.seconds
             self.convertedTime = nil
+            self.resumeIfConverted()
         }.store(in: &itemSubscriptions)
     }
 
     private func reachedEnd() {
         time = duration
+        savePosition()
         if loops {
             replay()
         } else if hasNext {
             next()
+        } else if defaults.bool(forKey: Pref.continueInFolder), let current, let item = player.currentItem {
+            // Listing a folder on a network share can take a while.
+            Task {
+                guard let following = await Task.detached(operation: { VideoTypes.next(after: current) }).value,
+                      player.currentItem === item, player.rate == 0, time >= duration - 0.5, !hasNext else { return }
+                playlist.append(following)
+                continuesPlaying = true
+                next()
+            }
+        }
+    }
+
+    // MARK: AirPlay connection
+
+    private func playingChanged(_ playing: Bool) {
+        isPlaying = playing
+        pausedAt = playing ? nil : Date()
+        if playing { pausedByUser = false } else { savePosition() }
+        updateSleepAssertion()
+    }
+
+    /// Losing the connection can pause the player just before it is reported.
+    private var wasJustPlaying: Bool { !pausedByUser && (pausedAt.map { Date().timeIntervalSince($0) < 2 } ?? true) }
+
+    func airPlayChanged(_ active: Bool) {
+        let wasActive = isAirPlaying
+        isAirPlaying = active
+        updateSleepAssertion()
+        lossTask?.cancel()
+        maybeLost = false
+        if active { lostAirPlay = false }
+        guard wasActive, !active, reconnectAttempt == nil, phase == .ready, let current, !isChoosingDevice,
+              wasJustPlaying, duration <= 0 || time < duration - 1 else { return }
+        // Swapping the item turns AirPlay off for a moment as well.
+        maybeLost = true
+        lossTask = Task {
+            try? await Task.sleep(for: .seconds(lossDelay))
+            guard !Task.isCancelled else { return }
+            maybeLost = false
+            guard !isAirPlaying, !isChoosingDevice, phase == .ready, self.current == current else { return }
+            reconnect()
+        }
+    }
+
+    /// Returns whether a failed item is treated as a lost connection.
+    private func connectionFailed() -> Bool {
+        if reconnectAttempt != nil { return true }
+        // The device itself may be unable to play the video, and would fail again.
+        guard maybeLost || (isAirPlaying && wasJustPlaying), phase == .ready, !airPlayMayFail,
+              reconnectedAt.map({ Date().timeIntervalSince($0) > 30 }) ?? true else { return false }
+        reconnect()
+        return true
+    }
+
+    private func reconnect() {
+        lossTask?.cancel()
+        maybeLost = false
+        let position = time
+        // Otherwise the Mac would play on by itself, usually out loud.
+        player.pause()
+        savePosition()
+        reconnectAttempt = 0
+        lostAirPlay = false
+        updateSleepAssertion()
+        reconnector.start(isConnected: { [weak self] in
+            guard let self else { return false }
+            return self.isAirPlaying && self.player.currentItem?.status == .readyToPlay
+        }, attempt: { [weak self] number in
+            self?.reconnectAttempt = number
+            self?.reopenConnection()
+        }, finished: { [weak self] connected in
+            guard let self else { return }
+            self.reconnectAttempt = nil
+            self.updateSleepAssertion()
+            if let item = self.player.currentItem, item.status == .failed {
+                self.phase = .failed(message: item.error?.localizedDescription ?? "The AirPlay connection was lost.", needsFFmpeg: false)
+                return
+            }
+            self.time = position
+            self.seek(to: position)
+            self.lostAirPlay = !connected
+            if connected {
+                self.reconnectedAt = Date()
+                self.player.play()
+            }
+        })
+    }
+
+    /// Asks the player to use the chosen device again, with a fresh item if the old one broke.
+    private func reopenConnection() {
+        player.allowsExternalPlayback = false
+        player.allowsExternalPlayback = true
+        guard player.currentItem?.status == .failed, let file = playingFile else { return }
+        let length = stream == nil ? nil : duration
+        reopenTask?.cancel()
+        reopenTask = Task { await start(file, airPlayReady: !airPlayMayFail, streamLength: length, continuing: .reconnecting) }
+    }
+
+    private func stopReconnecting() {
+        lossTask?.cancel()
+        maybeLost = false
+        reopenTask?.cancel()
+        reconnector.cancel()
+        reconnectAttempt = nil
+        updateSleepAssertion()
+    }
+
+    /// Gives up on the AirPlay device and goes on here.
+    func playOnThisMac() {
+        guard reconnectAttempt != nil else { return }
+        stopReconnecting()
+        if player.currentItem?.status == .failed { return retry() }
+        seek(to: time)
+        player.play()
+    }
+
+    /// Called when the list of AirPlay devices opens and closes.
+    func choosingDevice(_ choosing: Bool) {
+        choosingTask?.cancel()
+        if choosing {
+            isChoosingDevice = true
+        } else {
+            // The change arrives a little after the list closes.
+            choosingTask = Task {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { isChoosingDevice = false }
+            }
         }
     }
 
@@ -339,7 +550,13 @@ final class PlayerModel: ObservableObject {
 
     func togglePlay() {
         guard phase == .ready else { return }
-        if player.rate != 0 { return player.pause() }
+        if resumeTime != nil { return startOver() }
+        if reconnectAttempt != nil { return playOnThisMac() }
+        lostAirPlay = false
+        if player.rate != 0 {
+            pausedByUser = true
+            return player.pause()
+        }
         if duration > 0, time >= duration - 0.05 { return replay() }
         player.play()
     }
@@ -367,7 +584,13 @@ final class PlayerModel: ObservableObject {
 
     /// Only one seek runs at a time; the latest request wins.
     func seek(to seconds: Double, tolerance: CMTime = .zero) {
-        guard phase == .ready, let item = player.currentItem else { return }
+        guard phase == .ready, reconnectAttempt == nil, let item = player.currentItem else { return }
+        if resumeTime != nil {
+            // Choosing another position replaces the wait for the saved one.
+            resumeTime = nil
+            tracksPosition = true
+            if playsWhenResumed { player.play() }
+        }
         var limit = duration > 0 ? duration : .greatestFiniteMagnitude
         if let convertedTime {
             // Stay a little behind the conversion, but never jump backwards because of it.
@@ -415,7 +638,7 @@ final class PlayerModel: ObservableObject {
     /// Adds subtitle files as tracks of the video itself, so an AirPlay receiver shows them too.
     /// The video keeps playing until they are ready.
     func addSubtitles(_ urls: [URL]) {
-        guard phase == .ready, !isAddingSubtitles, !urls.isEmpty, let playing = playingFile else { return }
+        guard phase == .ready, reconnectAttempt == nil, !isAddingSubtitles, !urls.isEmpty, let playing = playingFile else { return }
         isAddingSubtitles = true
         subtitleError = nil
         subtitleTask = Task {
@@ -427,12 +650,12 @@ final class PlayerModel: ObservableObject {
                 try Task.checkCancellation()
                 if let stream {
                     added.forEach(stream.add)
-                    await start(stream.url, airPlayReady: true, streamLength: duration, continuing: true)
+                    await start(stream.url, airPlayReady: true, streamLength: duration, continuing: .withNewSubtitles)
                 } else {
                     let source = fileWithoutExternalSubtitles ?? playing
                     let copy = try await MediaPreparer.adding(externalSubtitles + added, to: source, title: title, in: directory)
                     try Task.checkCancellation()
-                    await start(copy, airPlayReady: !airPlayMayFail, continuing: true)
+                    await start(copy, airPlayReady: !airPlayMayFail, continuing: .withNewSubtitles)
                     try Task.checkCancellation()
                     if fileWithoutExternalSubtitles == nil {
                         fileWithoutExternalSubtitles = source
@@ -515,7 +738,7 @@ final class PlayerModel: ObservableObject {
 
     /// The display may sleep while a TV is playing, but the Mac has to keep streaming.
     private func updateSleepAssertion() {
-        let needed = isAirPlaying && isPlaying
+        let needed = (isAirPlaying && isPlaying) || reconnectAttempt != nil
         if needed, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                              reason: "Streaming video over AirPlay")

@@ -30,6 +30,8 @@ AirPlay accepts only a few video formats. AirPlay Plus checks every file you ope
 - **Subtitles:** keeps embedded text subtitles and adds external `.srt`, `.vtt`, `.ass` and `.ssa` files
 - **Instant mode:** starts within seconds and converts the rest while the video plays
 - **Prepared copies:** a video you have watched before opens straight away, within a storage limit you set
+- **Picks up where you left off:** remembers the position in each video, and can go on with the next video in the folder
+- **Reconnects:** if the AirPlay connection drops while a video plays, tries to get it back after 5, 10 and 15 seconds
 - **Player:** playlists, loop, speeds from 0.5× to 2×, audio track selection and an AirPlay picker
 
 ## Screenshots
@@ -106,6 +108,7 @@ The [guide](GUIDE.md#how-files-are-handled) has the full list of formats and con
 - No accounts, no telemetry and no requests to the internet.
 - Instant mode streams to your AirPlay device over the local network from a small server inside the app. It uses an unguessable address and stops when you close the video.
 - FFmpeg is limited to local files, and quitting the app or canceling a video stops it immediately.
+- Playback positions stay on your Mac, without file names, and can be turned off in Settings.
 - Your original videos and subtitle files are never changed.
 - The app is not sandboxed, so that it can run your copy of FFmpeg.
 
@@ -117,14 +120,14 @@ Run all tests, or one group:
 
 ```sh
 ./Scripts/test_core.sh
-./Scripts/test_core.sh formats   # core, formats, workflow, player, instant, subtitles-prepared, subtitles-instant
+./Scripts/test_core.sh formats   # core, formats, workflow, player, resume, reconnect, instant, subtitles-prepared, subtitles-instant
 ```
 
 The source files are described under [Architecture](GUIDE.md#architecture).
 
 ## Documentation
 
-- [Guide](GUIDE.md): formats, conversion modes, cache, settings and architecture
+- [Guide](GUIDE.md): formats, conversion modes, cache, settings, AirPlay reconnection and architecture
 
 ## Pricing and support
 

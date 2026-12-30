@@ -12,7 +12,22 @@ struct PlayerView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             PlayerSurface(player: model.player)
-            if model.isAirPlaying {
+            if let attempt = model.reconnectAttempt {
+                VStack(spacing: 12) {
+                    Image(systemName: "airplay.video").font(.system(size: 56, weight: .light)).foregroundStyle(.secondary)
+                    Text("AirPlay connection lost").font(.title3.weight(.semibold))
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(attempt == 0 ? "Reconnecting soon…"
+                             : "Reconnecting… (attempt \(attempt) of \(model.reconnector.schedule.count))")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Play on This Mac") { model.playOnThisMac() }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
+            } else if model.isAirPlaying {
                 VStack(spacing: 12) {
                     Image(systemName: "airplay.video").font(.system(size: 56, weight: .light))
                     Text(model.title).font(.title3.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
@@ -60,13 +75,23 @@ private struct ControlBar: View {
                 Text("Playing the original file. Your AirPlay device may not support it.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if model.lostAirPlay {
+                Text("The AirPlay device couldn’t be reached. Choose it again, or press Play to watch here.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if model.isAddingSubtitles {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Adding subtitles…").font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if let converted = model.convertedTime {
+            if let resume = model.resumeTime {
+                HStack(spacing: 10) {
+                    Text("Continues at \(timeLabel(resume)) once that part is converted (\(timeLabel(model.convertedTime ?? 0)) so far).")
+                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Button("Start Over") { model.startOver() }.controlSize(.small)
+                }
+            } else if let converted = model.convertedTime {
                 Text("Still converting. You can skip ahead to \(timeLabel(max(converted - 2, 0))).")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -107,7 +132,7 @@ private struct ControlBar: View {
 
                 HStack(spacing: 14) {
                     OptionsMenu()
-                    RoutePicker(player: model.player).frame(width: 26, height: 26).accessibilityLabel("AirPlay")
+                    RoutePicker(player: model.player, onChoosing: model.choosingDevice).frame(width: 26, height: 26).accessibilityLabel("AirPlay")
                     button("arrow.up.left.and.arrow.down.right", "Full screen") {
                         NSApp.keyWindow?.toggleFullScreen(nil)
                     }

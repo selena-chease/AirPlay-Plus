@@ -320,6 +320,8 @@ footer a:hover{color:var(--text)}
 
     <dl class="specs">
       <div><dt>Playlist &amp; Speed</dt><dd>Open multiple videos together and switch speeds between <code>0.5×</code>, <code>0.75×</code>, <code>1×</code>, <code>1.25×</code>, <code>1.5×</code> and <code>2×</code> from the gear menu or Playback menu.</dd></div>
+      <div><dt>Picks up where you left off</dt><dd>Remembers the position in each video, and can go on with the next video in the folder when one ends. Both are options in Settings.</dd></div>
+      <div><dt>AirPlay Reconnection</dt><dd>If the connection drops while a video plays, AirPlay Plus pauses and tries to get it back after 5, 10 and 15 seconds.</dd></div>
       <div><dt>Interlaced &amp; Cover Art Safe</dt><dd>Skips embedded cover-art streams (<code>attached_pic</code>) when selecting the video track and deinterlaces only interlaced frames.</dd></div>
       <div><dt>Disk Space Guard</dt><dd>Checks available volume capacity before repackaging and prevents display sleep during playback or active conversion.</dd></div>
     </dl>
@@ -434,7 +436,7 @@ open "AirPlay Plus.app"</code></pre>
       <details><summary>Do I always need FFmpeg?</summary><p>No. MP4, MOV, M4V, 3GP and 3G2 files that already contain H.264 or HEVC video and Apple-supported audio play directly via AVFoundation without FFmpeg. For MKV, AVI, WebM, MTS, DTS/FLAC/Opus audio, or other codecs, install FFmpeg with <code>brew install ffmpeg</code>.</p></details>
       <details><summary>Does AirPlay Plus re-encode my H.264 or HEVC MKVs?</summary><p>No. When the video stream is already H.264 (<code>yuv420p</code>) or HEVC (8-bit or 10-bit), AirPlay Plus copies the video track bit-for-bit into an MP4 container with zero picture quality loss.</p></details>
       <details><summary>Why does playback wait for preparation to finish?</summary><p>AirPlay receivers require a seekable, complete MP4 with proper atom placement and metadata. Once prepared, the file is cached so subsequent plays start instantaneously.</p></details>
-      <details><summary>Where are prepared files and settings stored?</summary><p>Prepared copies are stored in <code>~/Library/Caches/AirPlayPlus/Prepared</code> and automatically trimmed to your limit in Settings (20 GB by default). Preferences are stored in standard macOS <code>UserDefaults</code>.</p></details>
+      <details><summary>Where are prepared files and settings stored?</summary><p>Prepared copies are stored in <code>~/Library/Caches/AirPlayPlus/Prepared</code> and automatically trimmed to your limit in Settings (20 GB by default). Preferences are stored in standard macOS <code>UserDefaults</code>, and playback positions in <code>~/Library/Application Support/AirPlayPlus</code>, without file names.</p></details>
       <details><summary>Are external .srt or PGS/VobSub subtitles supported?</summary><p>External <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> and <code>.ssa</code> files are: choose Add Subtitle File… in the gear menu while a video is open. Embedded text subtitles are kept as well. Image-based subtitles (PGS, VobSub) are not supported.</p></details>
     </div>
   </div>

@@ -18,15 +18,21 @@ struct CoreRegressionTests {
         let group = CommandLine.arguments[2]
         // Groups run side by side, so none may share files with another, or with the installed app.
         ConversionCache.shared = ConversionCache(directory: stage.appendingPathComponent("shared/Prepared"))
+        PlaybackPositions.shared = PlaybackPositions(file: stage.appendingPathComponent("shared/positions.json"))
         if group == "core" {
             try testPlanning()
             try testCache(stage)
+            try testPositions(stage)
+            try testNextInFolder(stage)
+            try await testReconnector()
             testHelpers()
         } else if let tools = FFmpeg.locate() {
             switch group {
             case "formats": try await testFormats(tools, stage)
             case "workflow": try await testWorkflow(tools, stage)
             case "player": try await testPlayer(tools, stage)
+            case "resume": try await testResume(tools, stage)
+            case "reconnect": try await testReconnect(tools, stage)
             case "instant": try await testInstant(tools, stage)
             case "subtitles-prepared": try await testSubtitles(tools, stage, mode: .standard)
             case "subtitles-instant": try await testSubtitles(tools, stage, mode: .instant)
@@ -296,6 +302,216 @@ struct CoreRegressionTests {
         expect(model.phase == .empty && model.player.currentItem == nil, "close")
     }
 
+    static func testPositions(_ stage: URL) throws {
+        let store = PlaybackPositions(file: stage.appendingPathComponent("positions/positions.json"))
+        let video = stage.appendingPathComponent("Secret film.mkv")
+        try Data("a".utf8).write(to: video)
+        let key = PlaybackPositions.key(video)!
+        expect(store[key] == nil, "nothing is remembered at first")
+        store.save(600, of: 3600, for: key)
+        expect(store[key] == 600, "a position is remembered")
+        try expect(!String(contentsOf: store.file, encoding: .utf8).contains("Secret"), "names aren't stored")
+        store.save(4, of: 3600, for: key)
+        expect(store[key] == nil, "the beginning is forgotten")
+        store.save(600, of: 3600, for: key)
+        store.save(3550, of: 3600, for: key)
+        expect(store[key] == nil, "a finished video is forgotten")
+        expect(PlaybackPositions.isWorthKeeping(600, of: 0) && !PlaybackPositions.isWorthKeeping(.nan, of: 100), "odd lengths")
+        try Data("ab".utf8).write(to: video)
+        expect(PlaybackPositions.key(video) != key, "an edited video starts over")
+        expect(PlaybackPositions.key(stage.appendingPathComponent("missing.mkv")) == nil, "a missing file has no key")
+        for number in 0...PlaybackPositions.limit { store.save(100 + Double(number), of: 0, for: "\(number)") }
+        expect(store["0"] == nil && store["1"] != nil && store["\(PlaybackPositions.limit)"] != nil, "the oldest is dropped")
+        try Data("broken".utf8).write(to: store.file)
+        expect(store["1"] == nil, "a damaged file is ignored")
+        store.removeAll()
+        expect(!FileManager.default.fileExists(atPath: store.file.path), "everything can be forgotten")
+    }
+
+    static func testNextInFolder(_ stage: URL) throws {
+        let folder = stage.appendingPathComponent("series")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Episode 3.mkv"), withIntermediateDirectories: true)
+        for name in ["Episode 10.mkv", "Episode 2.MP4", "Episode 1.mkv", "Episode 2.srt", ".Episode 4.mkv"] {
+            try Data().write(to: folder.appendingPathComponent(name))
+        }
+        func next(_ name: String) -> String? { VideoTypes.next(after: folder.appendingPathComponent(name))?.lastPathComponent }
+        expect(next("Episode 1.mkv") == "Episode 2.MP4", "the next video")
+        expect(next("Episode 2.MP4") == "Episode 10.mkv", "numbers sort naturally; folders and hidden files are skipped")
+        expect(next("Episode 10.mkv") == nil, "the last video")
+        expect(VideoTypes.next(after: stage.appendingPathComponent("missing/a.mkv")) == nil, "a missing folder")
+    }
+
+    @MainActor
+    static func testReconnector() async throws {
+        let reconnector = Reconnector()
+        expect(reconnector.schedule == [5, 10, 15], "attempts 5, 10 and 15 seconds after the loss")
+        reconnector.schedule = [0.3, 0.6, 0.9]
+        reconnector.patience = 0.3
+        var times: [Double] = [], result: Bool?, connected = false
+        func run() {
+            (times, result) = ([], nil)
+            let began = Date()
+            reconnector.start(isConnected: { connected }, attempt: { times.append(Date().timeIntervalSince(began)); expect($0 == times.count, "numbered") },
+                              finished: { result = $0 })
+        }
+        run()
+        try await wait("gives up") { result == false }
+        expect(times.count == 3 && zip(times, reconnector.schedule).allSatisfy { $0 >= $1 - 0.01 && $0 < $1 + 0.25 }, "on schedule: \(times)")
+        run()
+        try await wait("second attempt") { times.count == 2 }
+        connected = true
+        try await wait("reports success") { result == true }
+        expect(times.count == 2, "no attempts after success")
+        connected = false
+        run()
+        reconnector.cancel()
+        try await Task.sleep(for: .seconds(1.3))
+        expect(times.isEmpty && result == nil, "cancelling stops everything")
+    }
+
+    /// Remembered positions, and going on with the next video in the folder.
+    @MainActor
+    static func testResume(_ tools: FFmpeg, _ stage: URL) async throws {
+        let picture = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=60", "-f", "lavfi", "-i", "sine=duration=60"]
+        let h264 = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"]
+        let folder = stage.appendingPathComponent("series")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let long = stage.appendingPathComponent("long.mp4"), old = stage.appendingPathComponent("old.mkv")
+        let first = folder.appendingPathComponent("E1.mp4"), second = folder.appendingPathComponent("E2.mp4")
+        try generate(tools, picture + h264, long)
+        try generate(tools, picture + ["-c:v", "mpeg4", "-c:a", "libmp3lame"], old)
+        try generate(tools, picture + ["-t", "3"] + h264, first)
+        try FileManager.default.copyItem(at: first, to: second)
+
+        use(.standard)
+        let model = PlayerModel()
+        let saved = (model.volume, model.isMuted, model.loops)
+        defer { (model.volume, model.isMuted, model.loops) = saved }
+        model.isMuted = true
+        model.loops = false
+        func position(_ url: URL) -> Double? { PlaybackPositions.shared[PlaybackPositions.key(url)!] }
+        func leave(_ url: URL, at seconds: Double) async throws {
+            model.open([url])
+            try await wait("\(url.lastPathComponent) opens", seconds: 30) { model.phase == .ready && model.time > 0.2 && (model.convertedTime ?? 60) > 40 }
+            model.seek(to: seconds)
+            try await wait("seek") { abs(model.player.currentTime().seconds - seconds) < 1 }
+            model.close()
+        }
+
+        try await leave(long, at: 30)
+        expect(position(long).map { abs($0 - 30) < 2 } == true, "closing saves the position, got \(position(long) ?? -1)")
+        model.open([long])
+        try await wait("reopening continues") { model.isPlaying && model.player.currentTime().seconds > 29.5 }
+        expect(model.time > 29 && model.time < 34, "continues at the saved position, at \(model.time)")
+        try await wait("the position is saved while playing", seconds: 15) { position(long).map { $0 > 34 } == true }
+        model.previous()
+        model.close()
+        expect(position(long) == nil, "going back to the start forgets the position")
+
+        // Without the setting nothing is saved or used.
+        PlaybackPositions.shared.save(30, of: 60, for: PlaybackPositions.key(long)!)
+        use(.standard, [Pref.rememberPosition: false])
+        model.open([long])
+        try await wait("plays from the start") { model.phase == .ready && model.time > 0.3 }
+        expect(model.time < 5, "the setting is respected, at \(model.time)")
+        model.close()
+        expect(position(long) == 30, "nothing is saved when it is off")
+
+        // Opening without starting still shows the right position.
+        use(.standard, [Pref.autoplay: false])
+        model.open([long])
+        try await wait("opens paused at the position") { model.phase == .ready && abs(model.player.currentTime().seconds - 30) < 0.5 }
+        expect(!model.isPlaying, "stays paused")
+        model.close()
+
+        // An instant stream waits until that part has been converted.
+        use(.instant)
+        try await leave(old, at: 30)
+        expect(position(old).map { abs($0 - 30) < 2 } == true, "an instant stream's position is saved")
+        model.open([old])
+        try await wait("an instant stream continues", seconds: 30) { model.isPlaying && model.player.currentTime().seconds > 29.5 }
+        expect(model.resumeTime == nil && model.time < 36, "the wait is over, at \(model.time)")
+        model.close()
+
+        // The next video in the folder.
+        use(.standard)
+        model.open([first])
+        try await wait("ends") { model.phase == .ready && model.time == model.duration && !model.isPlaying }
+        try await Task.sleep(for: .seconds(1))
+        expect(model.current == first, "stops when the setting is off")
+        use(.standard, [Pref.continueInFolder: true, Pref.autoplay: false])
+        model.togglePlay()
+        try await wait("the next video starts, even without automatic start") { model.current == second && model.isPlaying && model.time > 0.2 }
+        expect(model.playlist == [first, second] && model.hasPrevious, "it is possible to go back")
+        try await wait("stops after the last one") { model.time == model.duration && !model.isPlaying }
+        try await Task.sleep(for: .seconds(1))
+        expect(model.current == second && model.phase == .ready, "the last video stays open")
+        model.close()
+    }
+
+    /// Losing an AirPlay device, as far as that can be tested without one.
+    @MainActor
+    static func testReconnect(_ tools: FFmpeg, _ stage: URL) async throws {
+        let video = stage.appendingPathComponent("video.mp4")
+        try generate(tools, ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=60", "-f", "lavfi", "-i", "sine=duration=60",
+                             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"], video)
+        let model = PlayerModel()
+        let saved = (model.volume, model.isMuted, model.loops)
+        defer { (model.volume, model.isMuted, model.loops) = saved }
+        model.isMuted = true
+        model.loops = false
+        model.lossDelay = 0.2
+        model.reconnector.schedule = [0.4, 0.8, 1.2]
+        model.reconnector.patience = 0.4
+        model.open([video])
+        try await wait("plays") { model.phase == .ready && model.time > 0.3 }
+        model.seek(to: 20)
+        try await wait("seek") { model.player.currentTime().seconds > 20.2 }
+
+        model.airPlayChanged(true)
+        model.airPlayChanged(false)
+        try await wait("a loss is noticed") { model.reconnectAttempt == 0 && !model.isPlaying }
+        try await wait("tries again") { model.reconnectAttempt == 2 }
+        model.airPlayChanged(true)
+        try await wait("continues when connected") { model.reconnectAttempt == nil && model.isPlaying }
+        expect(!model.lostAirPlay && model.time > 19.5 && model.time < 24, "at the same position, at \(model.time)")
+
+        model.airPlayChanged(false)
+        try await wait("gives up") { model.lostAirPlay }
+        expect(model.reconnectAttempt == nil && !model.isPlaying && model.phase == .ready, "stays paused")
+        expect(model.player.allowsExternalPlayback, "AirPlay stays available")
+        model.togglePlay()
+        try await wait("plays here") { model.isPlaying && !model.lostAirPlay }
+
+        model.airPlayChanged(true)
+        model.airPlayChanged(false)
+        try await wait("lost again") { model.reconnectAttempt != nil }
+        model.playOnThisMac()
+        try await wait("continues on this Mac") { model.isPlaying && model.reconnectAttempt == nil }
+
+        // Only an unexpected loss counts.
+        model.airPlayChanged(true)
+        model.choosingDevice(true)
+        model.airPlayChanged(false)
+        try await Task.sleep(for: .milliseconds(500))
+        expect(model.reconnectAttempt == nil && model.isPlaying, "choosing another device isn't a loss")
+        model.choosingDevice(false)
+        try await Task.sleep(for: .seconds(3.2))
+        model.airPlayChanged(true)
+        model.togglePlay()
+        try await wait("pause") { !model.isPlaying }
+        model.airPlayChanged(false)
+        try await Task.sleep(for: .milliseconds(500))
+        expect(model.reconnectAttempt == nil, "a paused video isn't reconnected")
+        model.togglePlay()
+        try await wait("play") { model.isPlaying }
+        model.airPlayChanged(true)
+        model.airPlayChanged(false)
+        model.close()
+        try await Task.sleep(for: .milliseconds(700))
+        expect(model.reconnectAttempt == nil && model.phase == .empty, "closing isn't a loss")
+    }
+
     /// Plays a video that is still being converted, through the app's own server.
     @MainActor
     static func testInstant(_ tools: FFmpeg, _ stage: URL) async throws {
@@ -384,11 +600,30 @@ struct CoreRegressionTests {
         model.close()
         expect(model.phase == .empty, "close")
         try await wait("closing deletes the stream") { playing() == before }
+
+        // A saved position that isn't converted yet is waited for, or skipped with Start Over.
+        let key = PlaybackPositions.key(source)!
+        for startsOver in [false, true] {
+            PlaybackPositions.shared.save(125, of: 150, for: key)
+            model.open([source])
+            try await wait("opens", seconds: 30) { model.phase == .ready }
+            if model.resumeTime == nil { print("  note: this Mac converted the sample before the wait could be tested") }
+            if startsOver, model.resumeTime != nil {
+                expect(!model.isPlaying && PlaybackPositions.shared[key] == 125, "waits without losing the position")
+                model.startOver()
+                try await wait("starts over") { model.isPlaying && model.time > 0.2 }
+                expect(model.time < 10 && model.resumeTime == nil, "from the beginning, at \(model.time)")
+            } else {
+                try await wait("continues once converted", seconds: 90) { model.isPlaying && model.player.currentTime().seconds > 124.5 }
+                expect(model.resumeTime == nil && model.time < 132, "at the saved position, at \(model.time)")
+            }
+            model.close()
+        }
     }
 
-    /// Chooses the mode for this process only, leaving saved settings alone.
-    static func use(_ mode: ConversionMode) {
-        UserDefaults.standard.setVolatileDomain([Pref.mode: mode.rawValue], forName: UserDefaults.argumentDomain)
+    /// Chooses settings for this process only, leaving saved ones alone.
+    static func use(_ mode: ConversionMode, _ settings: [String: Any] = [:]) {
+        UserDefaults.standard.setVolatileDomain(settings.merging([Pref.mode: mode.rawValue]) { $1 }, forName: UserDefaults.argumentDomain)
     }
 
     static let stageless = URL(fileURLWithPath: "/dev/null")

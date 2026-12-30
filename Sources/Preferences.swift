@@ -4,6 +4,7 @@ enum Pref {
     static let volume = "volume", muted = "muted", loop = "loop", skipSeconds = "skipSeconds"
     static let autoplay = "autoplay", quality = "conversionQuality", cacheLimitGB = "cacheLimitGB"
     static let mode = "conversionMode"
+    static let rememberPosition = "rememberPosition", continueInFolder = "continueInFolder"
     static let appIcon = "appIcon"
 
     static func register() {
@@ -11,6 +12,7 @@ enum Pref {
             volume: 1.0, muted: false, loop: false, skipSeconds: 10,
             autoplay: true, quality: ConversionQuality.best.rawValue, cacheLimitGB: 20,
             mode: ConversionMode.standard.rawValue,
+            rememberPosition: true, continueInFolder: false,
             appIcon: AppIcon.classic.rawValue,
         ])
     }

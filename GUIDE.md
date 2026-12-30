@@ -6,6 +6,8 @@ How videos are inspected, converted, cached and streamed. For an introduction, s
 - [Conversion modes](#conversion-modes)
 - [Cache and storage](#cache-and-storage)
 - [Settings](#settings)
+- [Continuing where you left off](#continuing-where-you-left-off)
+- [AirPlay connection](#airplay-connection)
 - [External subtitles](#external-subtitles)
 - [Architecture](#architecture)
 
@@ -72,6 +74,8 @@ Open Settings with `⌘,` (`SettingsView.swift`):
 
 - **Playback**:
   - *Start playing when a video opens* (default: on)
+  - *Remember playback position* (default: on). Turning it off forgets all saved positions
+  - *Continue with the next video in the folder* (default: off)
   - *Skip buttons and arrow keys*: `5`, `10` (default), `15`, or `30` seconds
 - **Conversion**:
   - *Quality when re-encoding*: `Best` (default) or `Balanced (smaller files)`
@@ -79,6 +83,25 @@ Open Settings with `⌘,` (`SettingsView.swift`):
 - **Prepared videos**:
   - *Keep up to*: `5 GB`, `20 GB` (default), `50 GB`, or `100 GB`
   - *Using …*: displays current cache size with a **Clear** button
+
+## Continuing where you left off
+
+With *Remember playback position* on, a video you open again continues where you left it.
+
+- The position is saved every few seconds, on pause, and when you close the video or quit. The first 10 seconds aren't remembered, and a video is forgotten near its end (the last 3%, at least 15 seconds).
+- To start again from the beginning, press <kbd>⌘←</kbd>.
+- In instant mode the saved position may not be converted yet. The player then waits until it is, and shows how far the conversion has come. **Start Over** plays from the beginning instead.
+- Positions are kept for the 500 most recent videos in `~/Library/Application Support/AirPlayPlus/positions.json`. Videos are identified by a hash of their path, size and modification date, so the file contains no names, and an edited or moved video starts from the beginning.
+
+With *Continue with the next video in the folder* on, the next video starts when the last one in the playlist ends. Files are taken in the order Finder sorts names, so episode 2 comes before episode 10, and playback stops after the last one. A video that needs converting is converted first, according to the conversion mode. Loop takes precedence. macOS may ask once whether the app may access the folder.
+
+## AirPlay connection
+
+If the connection to the AirPlay device is lost while a video plays, the player pauses and tries to return to the same device 5, 10 and 15 seconds after the loss. When it succeeds, the video continues where it was. If it doesn't, the video stays paused: choose the device again, or press Play to watch on the Mac. **Play on This Mac** stops waiting at any time.
+
+Choosing another device in the player's AirPlay menu, pausing, or closing the video doesn't count as a loss. macOS doesn't say why a connection ended, so turning the device off, or switching away from it outside the app, looks like a loss too.
+
+The app asks macOS to use the device you chose again. It can't choose one itself, because macOS has no public way for apps to do that. For the same reason the app can't remember the device after you quit, so choose it again the next time.
 
 ## External subtitles
 
@@ -94,7 +117,7 @@ While a video is open, choose **Add Subtitle File…** in the gear menu or the *
 | File | Responsibility |
 | --- | --- |
 | `Sources/AirPlayPlusApp.swift` | App entry point, hidden-titlebar window scene, `AppDelegate` lifecycle & `.partial` cleanup |
-| `Sources/PlayerModel.swift` | `AVPlayer` state machine, playlist, track selection, AirPlay detection, sleep assertion |
+| `Sources/PlayerModel.swift` | `AVPlayer` state machine, playlist, track selection, AirPlay detection and reconnection, sleep assertion |
 | `Sources/MediaPreparer.swift` | `AVURLAsset` compatibility inspection, disk space check, `FFmpeg` orchestration & fallback |
 | `Sources/Subtitles.swift` | Reads external subtitle files, and turns WebVTT into the subtitle tracks of an instant stream |
 | `Sources/ConversionPlan.swift` | `ffprobe` JSON decoding and per-stream copy vs. VideoToolbox/audio/subtitle argument builder |
@@ -105,4 +128,6 @@ While a video is open, choose **Add Subtitle File…** in the gear menu or the *
 | `Sources/PlayerSurface.swift` | `AVPlayerView` and `AVRoutePickerView` AppKit wrappers |
 | `Sources/PlayerCommands.swift` | Menu bar commands and keyboard shortcuts |
 | `Sources/SettingsView.swift` | Preferences UI and cache management |
+| `Sources/PlaybackPositions.swift` | Saved positions of videos |
+| `Sources/Reconnector.swift` | Timing of the attempts to restore a lost AirPlay connection |
 | `Sources/Preferences.swift` | `UserDefaults` keys and default registration |

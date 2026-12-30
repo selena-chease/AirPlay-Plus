@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @AppStorage(Pref.autoplay) private var autoplay = true
+    @AppStorage(Pref.rememberPosition) private var rememberPosition = true
+    @AppStorage(Pref.continueInFolder) private var continueInFolder = false
     @AppStorage(Pref.skipSeconds) private var skipSeconds = 10
     @AppStorage(Pref.quality) private var quality = ConversionQuality.best.rawValue
     @AppStorage(Pref.mode) private var mode = ConversionMode.standard.rawValue
@@ -14,6 +16,15 @@ struct SettingsView: View {
         Form {
             Section("Playback") {
                 Toggle("Start playing when a video opens", isOn: $autoplay)
+                Toggle(isOn: $rememberPosition) {
+                    Text("Remember playback position")
+                    Text("Videos continue where you left them. Turning this off forgets all positions.")
+                }
+                .onChange(of: rememberPosition) { if !rememberPosition { PlaybackPositions.shared.removeAll() } }
+                Toggle(isOn: $continueInFolder) {
+                    Text("Continue with the next video in the folder")
+                    Text("When a video ends, the next one by name starts.")
+                }
                 Picker("Skip buttons and arrow keys", selection: $skipSeconds) {
                     ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) seconds").tag($0) }
                 }
