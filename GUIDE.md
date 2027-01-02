@@ -65,7 +65,7 @@ Prepared copies are stored in:
 ```
 
 - Cache keys are a SHA-256 hash of `v1|<source path>|<file size>|<modification timestamp>|<quality>`.
-- When the cache exceeds the limit configured in **Settings → Prepared videos** (`5 GB`, `20 GB` default, `50 GB`, or `100 GB`), the least recently played files are evicted automatically (never deleting the currently playing file).
+- When the cache exceeds the limit configured in **Settings → Conversion → Prepared videos** (`5 GB`, `20 GB` default, `50 GB`, or `100 GB`), the least recently played files are evicted automatically (never deleting the currently playing file).
 - Interrupted `.partial` files from crashes or force-quits are cleaned up on launch.
 
 ## Settings
@@ -78,11 +78,14 @@ Open Settings with `⌘,` (`SettingsView.swift`):
   - *Continue with the next video in the folder* (default: off)
   - *Skip buttons and arrow keys*: `5`, `10` (default), `15`, or `30` seconds
 - **Conversion**:
+  - *When a video needs converting*: see [Conversion modes](#conversion-modes)
   - *Quality when re-encoding*: `Best` (default) or `Balanced (smaller files)`
   - *FFmpeg*: displays detected binary path or the `brew install ffmpeg` command
-- **Prepared videos**:
+- **Conversion → Prepared videos**:
   - *Keep up to*: `5 GB`, `20 GB` (default), `50 GB`, or `100 GB`
   - *Using …*: displays current cache size with a **Clear** button
+- **Appearance**: the app icon
+- **Support**: links to GitHub and Buy Me a Coffee
 
 ## Continuing where you left off
 
@@ -130,6 +133,7 @@ While a video is open, choose **Add Subtitle File…** in the gear menu or the *
 | `Sources/PlayerSurface.swift` | `AVPlayerView` and `AVRoutePickerView` AppKit wrappers |
 | `Sources/PlayerCommands.swift` | Menu bar commands and keyboard shortcuts |
 | `Sources/SettingsView.swift` | Preferences UI and cache management |
+| `Sources/SettingsKit.swift` | Look of the Settings window, the same file in Launchpad Plus and Clipboard Plus |
 | `Sources/PlaybackPositions.swift` | Saved positions of videos |
 | `Sources/Reconnector.swift` | Timing of the attempts to restore a lost AirPlay connection |
 | `Sources/Preferences.swift` | `UserDefaults` keys and default registration |
