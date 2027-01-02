@@ -11,6 +11,7 @@ struct AirPlayPlusApp: App {
             RootView()
                 .environmentObject(model)
                 .frame(minWidth: 640, minHeight: 400)
+                .modifier(AccentTint())
         }
         .defaultSize(width: 1040, height: 640)
         .windowStyle(.hiddenTitleBar)
@@ -21,6 +22,7 @@ struct AirPlayPlusApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AccentColor.shared.custom = AccentColor.hex(from: UserDefaults.standard.string(forKey: Pref.accentColor))
         ConversionCache.shared.removePartialFiles()
         ConversionCache.shared.removeStreams()
         // A rebuilt or replaced bundle loses its custom icon, so put it back.

@@ -5,7 +5,7 @@ enum Pref {
     static let autoplay = "autoplay", quality = "conversionQuality", cacheLimitGB = "cacheLimitGB"
     static let mode = "conversionMode"
     static let rememberPosition = "rememberPosition", continueInFolder = "continueInFolder"
-    static let appIcon = "appIcon"
+    static let appIcon = "appIcon", accentColor = "accentColor"
 
     static func register() {
         UserDefaults.standard.register(defaults: [

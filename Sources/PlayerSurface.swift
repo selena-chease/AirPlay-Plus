@@ -48,9 +48,10 @@ struct RoutePicker: NSViewRepresentable {
         view.delegate = context.coordinator
         view.isRoutePickerButtonBordered = false
         view.setRoutePickerButtonColor(.white, for: .normal)
-        view.setRoutePickerButtonColor(.controlAccentColor, for: .active)
         view.toolTip = "AirPlay"
         return view
     }
-    func updateNSView(_ view: AVRoutePickerView, context: Context) {}
+    func updateNSView(_ view: AVRoutePickerView, context: Context) {
+        view.setRoutePickerButtonColor(NSColor(SettingsStyle.accent), for: .active)
+    }
 }

@@ -15,7 +15,7 @@ struct RootView: View {
             }
             if isDropTarget {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color.accentColor, lineWidth: 4)
+                    .strokeBorder(SettingsStyle.accent, lineWidth: 4)
                     .padding(6)
                     .allowsHitTesting(false)
             }

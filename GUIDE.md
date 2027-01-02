@@ -84,7 +84,9 @@ Open Settings with `⌘,` (`SettingsView.swift`):
 - **Conversion → Prepared videos**:
   - *Keep up to*: `5 GB`, `20 GB` (default), `50 GB`, or `100 GB`
   - *Using …*: displays current cache size with a **Clear** button
-- **Appearance**: the app icon
+- **Appearance**:
+  - *Accent color*: the system color (default), a ready-made color or one of your own
+  - *App icon*: six icons
 - **Support**: links to GitHub and Buy Me a Coffee
 
 ## Continuing where you left off

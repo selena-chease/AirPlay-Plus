@@ -31,6 +31,8 @@ enum AirPlaySettingsPage: SettingsPage {
     }
 }
 
+extension AppIcon: AppIconChoice {}
+
 struct SettingsView: View {
     @State var page = AirPlaySettingsPage.playback
     @AppStorage(Pref.autoplay) private var autoplay = true
@@ -41,6 +43,7 @@ struct SettingsView: View {
     @AppStorage(Pref.mode) private var mode = ConversionMode.standard.rawValue
     @AppStorage(Pref.cacheLimitGB) private var cacheLimitGB = 20
     @AppStorage(Pref.appIcon) private var appIcon = AppIcon.classic.rawValue
+    @AppStorage(Pref.accentColor) private var accentColor = ""
     @State private var cacheSize: Int64 = 0
     @State private var ffmpeg = FFmpeg.locate()
 
@@ -106,11 +109,19 @@ struct SettingsView: View {
         }
     }
 
-    private var appearance: some View {
+    @ViewBuilder private var appearance: some View {
+        SettingsCard("Color") {
+            SettingsAccentPicker(title: "Accent color", subtitle: accentColor.isEmpty ? "Follows the accent color of macOS" : "Highlights buttons, sliders and selections",
+                                 systemName: "System color", selection: Binding(
+                get: { AccentColor.hex(from: accentColor) },
+                set: { accentColor = AccentColor.text($0); AccentColor.shared.custom = $0 }
+            ))
+        }
         SettingsCard("App icon") {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(AppIcon.allCases) { iconButton($0) }
-            }
+            SettingsIconPicker(selection: Binding(
+                get: { AppIcon(rawValue: appIcon) ?? .classic },
+                set: { appIcon = $0.rawValue; $0.apply() }
+            ))
         }
     }
 
@@ -127,31 +138,6 @@ struct SettingsView: View {
                 .help(url)
                 .accessibilityLabel("Open: \(title)")
         }
-    }
-
-    private func iconButton(_ icon: AppIcon) -> some View {
-        let isSelected = appIcon == icon.rawValue
-        let shape = RoundedRectangle(cornerRadius: 10)
-        return Button {
-            appIcon = icon.rawValue
-            icon.apply()
-        } label: {
-            VStack(spacing: 6) {
-                if let image = Self.thumbnails[icon] {
-                    Image(nsImage: image).resizable().frame(width: 58, height: 58)
-                }
-                Text(icon.title)
-                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
-                    .foregroundStyle(SettingsStyle.text)
-            }
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(isSelected ? SettingsStyle.accent.opacity(0.2) : SettingsStyle.subtleFill.opacity(0.6), in: shape)
-            .overlay(shape.strokeBorder(isSelected ? SettingsStyle.accent : SettingsStyle.stroke, lineWidth: isSelected ? 2 : 1))
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private static let thumbnails: [AppIcon: NSImage] = Dictionary(
